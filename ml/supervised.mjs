@@ -1,5 +1,6 @@
 // Offline, numeric-only research baseline. No code execution, contract calls, or transaction capability.
 import {createHash} from "node:crypto";
+import {calibrationMetrics} from "./calibration.mjs";
 export const FEATURES=Object.freeze(["source_lines","function_count","state_variable_count","external_call_count","branch_count","bytecode_bytes"]);
 export const LABELS=Object.freeze(["access_control","arithmetic","reentrancy"]);
 const MAX_ROWS=30000,MIN_PER_CLASS=5;
@@ -143,28 +144,36 @@ export function evaluateExternal(model,development,external){
   const s=m.scaler;
   const eligible=future.filter(r=>r.x.every((v,i)=>v>=s.min[i]&&v<=s.max[i]));
   const coverage=eligible.length/future.length;
+  const split=chronologicalSplit(original);
   const heads=m.heads.map((h,i)=>{
     const fullSupport={positive:future.reduce((n,r)=>n+r.y[i],0),negative:future.reduce((n,r)=>n+1-r.y[i],0)};
     const eligibleSupport={positive:eligible.reduce((n,r)=>n+r.y[i],0),negative:eligible.reduce((n,r)=>n+1-r.y[i],0)};
-    const base={label:h.label,fullSupport,eligibleSupport,coverage};
+    const abstainedSupport={positive:fullSupport.positive-eligibleSupport.positive,negative:fullSupport.negative-eligibleSupport.negative};
+    const classCoverage={positive:fullSupport.positive?eligibleSupport.positive/fullSupport.positive:null,
+      negative:fullSupport.negative?eligibleSupport.negative/fullSupport.negative:null};
+    const base={label:h.label,fullSupport,eligibleSupport,abstainedSupport,coverage,classCoverage};
     if(h.status!=="holdout_passed"||!support(eligible,i))
       return {...base,status:"abstained",reason:"Internal head unavailable or insufficient external support"};
     const y=eligible.map(r=>r.y[i]),p=eligible.map(r=>score(r,s,h.weights));
-    const split=chronologicalSplit(original);
     const prior=split.train.reduce((n,r)=>n+r.y[i],0)/split.train.length;
     const baselineBrier=y.reduce((n,v)=>n+(prior-v)**2,0)/y.length;
     const measured=metrics(y,p,h.threshold);
     const falsePositiveRate=measured.fp/(measured.fp+measured.tn);
-    const passes=coverage>=.8&&measured.precision>=.65&&measured.recall>=.5&&
-      measured.averagePrecision>=measured.prevalence+.1&&measured.brier<baselineBrier;
+    const fullCohortRecall=measured.tp/fullSupport.positive;
+    const probabilityDiagnostics=calibrationMetrics(y,p);
+    const gates={overallCoverage:coverage>=.8,positiveCoverage:classCoverage.positive>=.8,
+      negativeCoverage:classCoverage.negative>=.8,precision:measured.precision>=.65,
+      fullCohortRecall:fullCohortRecall>=.5,averagePrecision:measured.averagePrecision>=measured.prevalence+.1,
+      brier:measured.brier<baselineBrier};
+    const passes=Object.values(gates).every(Boolean);
     return {...base,status:passes?"candidate_gate_passed":"candidate_gate_failed",threshold:h.threshold,
-      metrics:measured,falsePositiveRate,baselineBrier};
+      metrics:measured,falsePositiveRate,fullCohortRecall,baselineBrier,probabilityDiagnostics,gates};
   });
-  const payload={version:1,method:"frozen_model_external_candidate_evaluation",
+  const payload={version:2,method:"frozen_model_external_candidate_evaluation",
     modelIntegrity:model.integrity,developmentDigest:m.datasetSha256,externalDigest:digest(external),
     developmentEnd:end,externalStart:future.reduce((min,r)=>r.time<min?r.time:min,"9999-12-31"),
     totalRows:future.length,eligibleRows:eligible.length,abstainedRows:future.length-eligible.length,
-    coverage,heads,provenance:external.provenance,
+    coverage,externalFamilies:new Set(future.map(r=>r.family)).size,eligibleFamilies:new Set(eligible.map(r=>r.family)).size,heads,provenance:external.provenance,
     limitation:"Source independence, family assignments, dates, labels and licensing require independent verification; a passing numeric gate is not certification."};
   return {...payload,integrity:digest(payload)};
 }
