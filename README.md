@@ -49,3 +49,7 @@ MIT.
 An offline, two-hidden-layer neural network was trained on the historical Farrugia Ethereum account dataset and compared with a logistic baseline on the same duplicate-aware held-out partition. See [method and limitations](ml/real-benchmark.md) and [actual aggregate results](ml/real-benchmark-results.json). This is a retrospective account-tag benchmark, not a contract-vulnerability detector or live fraud classifier. No source data or trained weights are redistributed, and model deployment requires license and independent temporal-validation review.
 
 See [local contract checks](contract-checks/README.md) for compiled ABI policy checking and executable synthetic invariants. See [external validation protocol](ml/dataset-schema.md) for frozen-model evaluation, temporal leakage controls and abstention; no independent real-world result is claimed.
+
+## Operations V2 — local case workspace
+
+The new evidence-linked case workflow supports case ownership, investigation, notes, linking evidence, resolving and reopening. Use the dashboard case panel for session-only review with explicit export/restore, or the [local operations CLI](operations/README.md) for atomic durable writes. Operator labels are not authenticated identities. The hash chain detects accidental corruption, not deliberate rewriting or rollback. No multi-user service, confirmed incident detection or production readiness is claimed.
