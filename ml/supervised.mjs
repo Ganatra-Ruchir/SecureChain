@@ -129,7 +129,7 @@ export function evaluateExternal(model,development,external){
   const original=rows(development),future=rows(external);
   if(development.provenance.kind==="synthetic"||external.provenance.kind==="synthetic")
     throw Error("External validation requires nonsynthetic authorized datasets");
-  if(m.datasetSha256!==digest(development)||m.integrity!==trainSupervised(development).integrity)
+  if(m.datasetSha256!==digest(development)||model.integrity!==trainSupervised(development).integrity)
     throw Error("Model does not reproduce from supplied development dataset");
   if(external.provenance.originalSha256===development.provenance.originalSha256||
      external.provenance.source.trim().toLowerCase()===development.provenance.source.trim().toLowerCase())
