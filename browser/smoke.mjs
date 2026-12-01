@@ -3,7 +3,7 @@ import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"]]);
+const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"],["/explain.mjs","explain.mjs"]]);
 const mime={html:"text/html; charset=utf-8",mjs:"text/javascript; charset=utf-8",css:"text/css; charset=utf-8"};
 const server=createServer(async(req,res)=>{
   const file=assets.get(req.url);
@@ -47,6 +47,7 @@ try{
   assert.match(await page.locator("#rows").innerText(),/No matching events/);
   await page.locator("#kind").selectOption("all");
   await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).click();
+  assert.match(await page.locator("#explanation").innerText(),/contract-pause event was recorded/);
   await page.locator("#transition").click();
   assert.equal(await page.locator("#investigating").innerText(),"1");
   await page.locator("#note").fill("<img src=x onerror=alert(1)>");

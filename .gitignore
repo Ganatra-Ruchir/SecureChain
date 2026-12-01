@@ -5,3 +5,8 @@ monitor.local.json
 state.json
 state.json.*
 *.lock.tmp
+
+# Keep local training datasets, checkpoints and model manifests out of git
+ml/local/
+*.local-model.json
+*.local-features.json

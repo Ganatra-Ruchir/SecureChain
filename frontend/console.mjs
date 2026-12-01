@@ -1,3 +1,4 @@
+import {explainEvidence} from "./explain.mjs";
 import {learnAnomaly} from "./anomaly.mjs";
 import {inspectCheckpoint,evidenceId,evidenceSummary,filterEvidence,makePolicy,appendReview,replayHistory,exportReview,restoreReview} from "./evidence.mjs";
 const $=id=>document.getElementById(id),reviews=new Map(),pageSize=25;
@@ -38,6 +39,8 @@ function showDetail(e){
   selected=e;const current=reviews.get(evidenceId(e));
   $("detail").hidden=false;$("event-title").textContent=label(e.kind);
   $("event-meta").textContent="Chain "+e.chainId+" · Block "+e.blockNumber+" · Log "+e.logIndex+"\nContract "+e.contract+"\nBlock hash "+e.blockHash+"\nTransaction "+e.txHash+"\nTopics "+e.topics.join(", ")+"\nData "+e.data;
+  const explanation=explainEvidence(e,{source:sample?"synthetic_sample":"imported_checkpoint"});
+  $("explanation").textContent=explanation.observation+" "+explanation.recommendedReview+" "+explanation.limitations;
   $("note").value=current?.note??"";
   $("history").replaceChildren();
   for(const h of history.filter(x=>x.id===evidenceId(e))){const li=document.createElement("li");li.textContent=h.reviewedAt+" · "+label(h.from)+" → "+label(h.to)+(h.note?" · "+h.note:"");$("history").append(li);}
