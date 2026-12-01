@@ -90,6 +90,18 @@ try{
   await page.locator("#topic-2").fill(hash);
   await page.getByRole("button",{name:"Export policy JSON"}).click();
   assert.match(await page.locator("#policy-result").innerText(),/unique/);
+  const successorHash="0x"+"e".repeat(64);
+  const successor={...event,blockNumber:9,blockHash:successorHash,txHash:successorHash};
+  const advanced={...checkpoint,height:9,blockHash:successorHash,events:[event,successor]};
+  advanced.integrity=createHash("sha256").update(JSON.stringify([advanced.scope,advanced.height,advanced.blockHash,advanced.events])).digest("hex");
+  await importFile(advanced);
+  await page.waitForFunction(()=>document.getElementById("total").textContent==="2");
+  assert.equal(await page.locator("#resolved").innerText(),"1");
+  assert.match(await page.locator("#notice").innerText(),/history retained/);
+  await importFile(checkpoint);
+  await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("compatible evidence extension"));
+  assert.equal(await page.locator("#resolved").innerText(),"1");
+  await page.reload();
   const events=[];
   for(let i=0;i<48;i++)for(let j=0;j<(i===47?100:1+i%5);j++)events.push({...event,txHash:"0x"+(i*100+j).toString(16).padStart(64,"0"),blockNumber:i*16+j%16,blockHash:"0x"+(i*16+j%16).toString(16).padStart(64,"0"),kind:["ownership_changed","contract_paused","contract_upgraded"][j%3],logIndex:j});
   const lastHeight=767,lastHash="0x"+lastHeight.toString(16).padStart(64,"0");
