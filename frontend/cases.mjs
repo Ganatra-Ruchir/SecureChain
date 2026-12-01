@@ -6,16 +6,17 @@ const status=message=>{$("case-status").textContent=message;};
 const titleCase=s=>s.replaceAll("_"," ");
 function controls(){
   const selected=summary?.cases.find(c=>c.id===$("case-select").value);
-  $("case-ingest").disabled=busy||!checkpoint||summary?.checkpoint?.integrity===checkpoint.integrity;
-  $("case-create").disabled=busy||!selectedEvidence||!summary?.checkpoint;
+  const matchingCheckpoint=!!checkpoint&&summary?.checkpoint?.integrity===checkpoint.integrity;
+  $("case-ingest").disabled=busy||!checkpoint||matchingCheckpoint;
+  $("case-create").disabled=busy||!selectedEvidence||!matchingCheckpoint;
   $("case-export").disabled=busy||!ledger.records.length;
   $("case-file").disabled=busy||ledger.records.length>0;
   $("case-assign").disabled=busy||!selected||selected.status==="resolved";
-  $("case-link").disabled=busy||!selected||!selectedEvidence||selected.status==="resolved";
+  $("case-link").disabled=busy||!selected||!selectedEvidence||!matchingCheckpoint||selected.status==="resolved";
   $("case-note-add").disabled=busy||!selected;
   $("case-transition").disabled=busy||!selected||!selected.owner;
   $("case-transition").textContent=selected?({open:"Start investigation",investigating:"Resolve case",resolved:"Reopen case"})[selected.status]:"Change status";
-  $("case-evidence-id").textContent=selectedEvidence??"Choose an event using Review in the evidence table.";
+  $("case-evidence-id").textContent=selectedEvidence?(matchingCheckpoint?selectedEvidence:"Ingest the matching checkpoint before linking evidence."):"Choose an event using Review in the evidence table.";
 }
 function render(){
   const previous=$("case-select").value;
@@ -79,12 +80,12 @@ $("case-file").addEventListener("change",async()=>{
 });
 $("case-ingest").addEventListener("click",()=>{if(checkpoint)operate("ingest",checkpoint);});
 $("case-create-form").addEventListener("submit",e=>{
-  e.preventDefault();if(!selectedEvidence)return;
+  e.preventDefault();if(!selectedEvidence||!checkpoint||summary?.checkpoint?.integrity!==checkpoint.integrity)return;
   operate("create",{id:$("case-id").value.trim(),title:$("case-name").value.trim(),severity:$("case-severity").value,evidence:[selectedEvidence]});
 });
 $("case-select").addEventListener("change",showSelected);
 $("case-assign").addEventListener("click",()=>operate("assign",{id:$("case-select").value,owner:$("case-owner").value.trim()}));
-$("case-link").addEventListener("click",()=>{if(selectedEvidence)operate("link",{id:$("case-select").value,evidence:[selectedEvidence]});});
+$("case-link").addEventListener("click",()=>{if(selectedEvidence&&checkpoint&&summary?.checkpoint?.integrity===checkpoint.integrity)operate("link",{id:$("case-select").value,evidence:[selectedEvidence]});});
 $("case-note-add").addEventListener("click",()=>operate("note",{id:$("case-select").value,note:$("case-note").value.trim()}));
 $("case-transition").addEventListener("click",()=>{
   const c=summary?.cases.find(c=>c.id===$("case-select").value);
