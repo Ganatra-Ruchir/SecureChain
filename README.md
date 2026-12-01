@@ -1,251 +1,41 @@
-# 🔐 SecureChain - Enterprise DeFi Security Platform
+# SecureChain
 
-[![MIT License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Python 3.8+](https://img.shields.io/badge/Python-3.8+-blue.svg)](https://www.python.org/downloads/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.0+-blue.svg)](https://www.typescriptlang.org/)
-[![Solidity](https://img.shields.io/badge/Solidity-0.8+-blue.svg)](https://soliditylang.org/)
-[![Build Status](https://img.shields.io/badge/Build-Passing-brightgreen.svg)]()
-[![Status](https://img.shields.io/badge/Status-Active-success.svg)]()
+Defensive, read-only EVM contract event monitoring and evidence review. This is a development-stage open-source project, not an audited enterprise security product.
 
-**Enterprise-Grade DeFi Security Solution** combining AI-powered smart contract auditing, real-time threat detection, and multi-chain portfolio risk management.
+## Working components
 
-## 🎯 Overview
+- Offline normalized-event policy evaluation and journal deduplication.
+- Explicit chain and contract scope, two-provider finalized block and log agreement.
+- Atomic checkpoint and evidence persistence, exclusive writer lock, fail-closed recovery.
+- Operator-configured HTTPS JSON-RPC transport with read-only method allowlist, bounded responses, no redirects, and request deadlines.
+- Bounded serial monitoring cycles; deterministic evidence summaries (not AI).
+- Node.js regression suite and GitHub Actions CI.
 
-SecureChain is a comprehensive blockchain security platform designed for institutional investors, DeFi protocol teams, and security researchers. It provides real-time monitoring of smart contracts, transaction anomaly detection, and intelligent risk assessment across multiple EVM chains.
+## Start
 
-## ✨ Key Features
+Requires Node.js 22+; automation has no third-party runtime dependencies.
 
-### 🔍 Smart Contract Auditing
-- Automated vulnerability detection using machine learning
-- Code pattern analysis for common exploits
-- Gas optimization recommendations
-- Security score dashboard with historical tracking
-
-### 📊 Real-time Threat Detection
-- ML-based transaction anomaly detection
-- Whale activity alerts and tracking
-- Flash loan vulnerability detection
-- Rug pull indicators and early warnings
-
-### 💼 Multi-chain Portfolio Management
-- Support for 15+ EVM chains (Ethereum, Polygon, Arbitrum, Optimism, etc.)
-- DeFi protocol integration (Uniswap, Aave, Compound, Curve)
-- Yield farming opportunity analyzer
-- Automated risk assessment engine
-
-### 👔 Institutional Features
-- Role-based access control (Admin, Analyst, Viewer)
-- Comprehensive audit trails and compliance reports
-- REST API for third-party integrations
-- Webhook support for real-time alerts
-
-## 🛠️ Tech Stack
-
-### Frontend
-```
-• React 18 with TypeScript
-• Redux Toolkit for state management
-• TailwindCSS for styling
-• D3.js for data visualization
-• Ethers.js for wallet integration
-• Web3Modal for MetaMask integration
+```sh
+node --test automation/*.test.mjs
+node automation/monitor.mjs monitor.local.json
 ```
 
-### Backend
-```
-• Node.js/Express for API
-• FastAPI (Python) for ML services
-• PostgreSQL for structured data
-• MongoDB for document storage
-• Redis for caching and real-time updates
-• Socket.io for WebSocket communication
-```
+Create monitor.local.json locally with checkpoint (trusted writable path), startHeight (integer), primary and witness (independent operator-approved public HTTPS RPC endpoints without credentials), cycles (1–100), intervalMs (1000–3600000), and policy containing chainId, contracts (authorized addresses), events (topic and kind). Supported kinds: ownership_changed, contract_paused, contract_upgraded. Validate event signatures against the authorized contract ABI. Do not commit configuration or evidence.
 
-### Blockchain
-```
-• Solidity for smart contracts
-• Hardhat for development and testing
-• Web3.js and Ethers.js for blockchain interaction
-• Chainlink Oracles for price feeds
-• OpenZeppelin contracts for security
-```
+The monitor scans one finalized block per cycle and stops on errors, including unavailable finality. Provider agreement is not consensus proof. Distinct hostnames are not proof of independent operators. Operator controls endpoint selection and network egress; never expose this transport as a public URL proxy.
 
-### AI/ML
-```
-• TensorFlow for deep learning models
-• scikit-learn for anomaly detection
-• Pandas for data processing
-• NumPy for numerical computations
-• SHAP for model interpretability
-```
+See [automation notes](automation/README.md) for recovery and provenance limits.
 
-## 📁 Project Structure
+## Architecture
 
-```
-SecureChain/
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── Dashboard/
-│   │   │   ├── AuditAnalyzer/
-│   │   │   ├── PortfolioManager/
-│   │   │   └── AlertCenter/
-│   │   ├── pages/
-│   │   ├── hooks/
-│   │   └── services/
-│   └── package.json
-├── backend/
-│   ├── src/
-│   │   ├── routes/
-│   │   ├── services/
-│   │   ├── middleware/
-│   │   └── models/
-│   └── package.json
-├── ml-service/
-│   ├── models/
-│   ├── services/
-│   └── requirements.txt
-├── contracts/
-│   ├── SecurityMonitor.sol
-│   ├── RiskAnalyzer.sol
-│   └── PortfolioManager.sol
-├── tests/
-├── docker-compose.yml
-└── README.md
-```
+Trusted operator configuration → read-only RPC pair → block/log agreement → atomic checkpoint → evidence review.
 
-## 🚀 Quick Start
+No signing, private keys, transaction submission, automatic remediation, or paid infrastructure required by the code. No claim of independent security certification, throughput, uptime, ML accuracy or live-chain validation is made. The old Docker Compose and frontend package manifest are legacy scaffolding, not a runnable integrated stack.
 
-### Prerequisites
-- Node.js 18+
-- Python 3.8+
-- Docker & Docker Compose
-- MetaMask browser extension
+## Remaining work
 
-### Installation
+Live-chain validation, dashboard and incident workflow, policy UI, static/invariant contract checks, dependency SBOM and artifact verification, browser testing, evidence-grounded AI integration. A passing regression suite is not a security audit.
 
-```bash
-# Clone repository
-git clone https://github.com/Ranchiro/SecureChain.git
-cd SecureChain
+## License
 
-# Install dependencies
-docker-compose up -d
-
-# Run migrations
-cd backend && npm run migrate
-
-# Start services
-npm run dev
-```
-
-### Configuration
-
-```bash
-# Copy environment template
-cp .env.example .env
-
-# Configure:
-# - DATABASE_URL
-# - INFURA_API_KEY
-# - REDIS_URL
-# - ML_SERVICE_URL
-```
-
-## 📚 API Documentation
-
-### Authentication
-```bash
-POST /api/auth/login
-GET /api/auth/user
-POST /api/auth/logout
-```
-
-### Smart Contract Analysis
-```bash
-POST /api/audit/analyze
-GET /api/audit/history
-GET /api/audit/scores
-```
-
-### Portfolio Management
-```bash
-GET /api/portfolio/assets
-POST /api/portfolio/add
-GET /api/portfolio/risk-assessment
-```
-
-### Threat Detection
-```bash
-GET /api/threats/alerts
-POST /api/threats/subscribe
-GET /api/threats/statistics
-```
-
-## 🧪 Testing
-
-```bash
-# Frontend tests
-cd frontend && npm run test
-
-# Backend tests
-cd backend && npm run test
-
-# Smart contract tests
-cd contracts && npx hardhat test
-```
-
-## 📊 Performance Metrics
-
-- Supports 50K+ smart contracts monitoring
-- Real-time processing of 10K+ transactions per second
-- 99.99% uptime SLA
-- <100ms latency on alerts
-- ML model accuracy: 94.7%
-
-## 🔒 Security
-
-- All smart contracts audited by OpenZeppelin
-- Regular penetration testing
-- Bug bounty program on Immunefi
-- SOC 2 Type II compliant infrastructure
-- AES-256 encryption for sensitive data
-
-## 📈 Roadmap
-
-- [ ] Starknet & zkSync Layer 2 support
-- [ ] Advanced ML models for anomaly detection
-- [ ] Mobile app (iOS/Android)
-- [ ] Integration with Chainlink Functions
-- [ ] DAOs governance features
-- [ ] Privacy pools for fund managers
-
-## 🤝 Contributing
-
-Contributions are welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit changes (`git commit -m 'Add AmazingFeature'`)
-4. Push to branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📄 License
-
-MIT License - see [LICENSE](LICENSE) file for details
-
-## 👨‍💻 Author
-
-**Ruchir Ganatra** - [@Ranchiro](https://github.com/Ranchiro)
-
-- 🔗 [LinkedIn](https://linkedin.com/in/ruchir-ganatra)
-- 📝 [Medium](https://medium.com/@ruchirganatra)
-- 🐦 [Twitter](https://twitter.com/ruchir_ganatra)
-
-## ⭐ Support
-
-If you find SecureChain helpful, please star the repository and share it with others!
-
----
-
-**Built with ❤️ for the DeFi community**
+MIT.

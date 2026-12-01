@@ -1,0 +1,39 @@
+import {open} from "node:fs/promises";
+import {setTimeout as sleep} from "node:timers/promises";
+import {pathToFileURL} from "node:url";
+import {scanOnce} from "./checkpoint.mjs";
+import {providerPair} from "./rpc.mjs";
+export async function runMonitor({policy,startHeight,checkpoint,primary,witness,cycles=1,intervalMs=15000},{scan=scanOnce,delay=sleep,onResult=()=>{},signal}={}){
+  if(typeof checkpoint!=="string"||!checkpoint||!Number.isSafeInteger(cycles)||cycles<1||cycles>100||
+     !Number.isSafeInteger(intervalMs)||intervalMs<1000||intervalMs>3600000)
+    throw new Error("Invalid monitor configuration");
+  const providers=providerPair(primary,witness);
+  let completed=0;
+  for(let i=0;i<cycles;i++){
+    signal?.throwIfAborted();
+    const result=await scan(checkpoint,policy,startHeight,...providers);
+    completed++;onResult(result);
+    if(i+1<cycles)await delay(intervalMs,undefined,{signal});
+  }
+  return {completed};
+}
+async function main(){
+  const [path,...extra]=process.argv.slice(2);
+  if(!path||extra.length)throw new Error("Usage: node automation/monitor.mjs config.json");
+  const f=await open(path,"r");
+  let config;
+  try{
+    if(!(await f.stat()).isFile())throw new Error("Config must be a regular file");
+    const buf=Buffer.alloc(65537);let n=0;
+    while(n<buf.length){const {bytesRead}=await f.read(buf,n,buf.length-n,null);if(!bytesRead)break;n+=bytesRead;}
+    if(n>65536)throw new Error("Config too large");
+    config=JSON.parse(buf.subarray(0,n).toString("utf8"));
+  }finally{await f.close();}
+  const controller=new AbortController();
+  const stop=()=>controller.abort();
+  process.once("SIGINT",stop);process.once("SIGTERM",stop);
+  try{await runMonitor(config,{signal:controller.signal,onResult:r=>console.log(JSON.stringify(r))});}
+  finally{process.off("SIGINT",stop);process.off("SIGTERM",stop);}
+}
+if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
+  main().catch(()=>{console.error("Monitoring stopped; inspect configuration, providers and checkpoint locally. No automatic reset.");process.exitCode=1;});
