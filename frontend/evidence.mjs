@@ -114,3 +114,19 @@ export async function restoreReview(state,record){
   if(JSON.stringify(record.summary)!==JSON.stringify(evidenceSummary(state.events,reviews)))throw Error("Review archive summary mismatch");
   return {history:record.history,reviews};
 }
+
+ // Inputs have already passed inspectCheckpoint. Matching event prefixes are not
+ // proof of block ancestry, especially across blocks without matching events.
+export function carryReview(previous,next,history){
+  if(previous.scope!==next.scope||next.height<previous.height||
+     (next.height===previous.height&&next.integrity!==previous.integrity)||
+     next.events.length<previous.events.length||
+     previous.events.some((event,i)=>JSON.stringify(event)!==JSON.stringify(next.events[i]))||
+     next.events.slice(previous.events.length).some(event=>event.blockNumber<=previous.height))
+    throw Error("Checkpoint is not a compatible evidence extension; export review and reload to switch workspaces");
+  const priorAtHeight=next.events.find(event=>event.blockNumber===previous.height);
+  if(priorAtHeight&&priorAtHeight.blockHash!==previous.blockHash)
+    throw Error("Previous checkpoint block hash conflicts with imported evidence");
+  replayHistory(previous,history);
+  return {history:[...history],reviews:replayHistory(next,history)};
+}
