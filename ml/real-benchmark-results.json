@@ -1,0 +1,273 @@
+{
+  "source": {
+    "repository": "https://github.com/sfarrugia15/Ethereum_Fraud_Detection",
+    "commit": "7c71cb8d103e94e8d441463803b96a4b80de0f96",
+    "gitBlob": "2e41ba00e00a4a783cae0bd4df0d0d198888ccb1",
+    "path": "Account_Stats/Complete.csv",
+    "sourceUrl": "https://raw.githubusercontent.com/sfarrugia15/Ethereum_Fraud_Detection/7c71cb8d103e94e8d441463803b96a4b80de0f96/Account_Stats/Complete.csv",
+    "license": "No explicit repository license found; no source data or weights redistributed."
+  },
+  "version": 1,
+  "task": "retrospective_ethereum_account_label_classification_research_only",
+  "rawRows": 4681,
+  "malformed": 5,
+  "duplicateRows": 4,
+  "conflictingIds": 2,
+  "ambiguousRows": 44,
+  "featureCount": 8,
+  "split": [
+    {
+      "rows": 3005,
+      "positive": 1490,
+      "negative": 1515
+    },
+    {
+      "rows": 803,
+      "positive": 320,
+      "negative": 483
+    },
+    {
+      "rows": 818,
+      "positive": 320,
+      "negative": 498
+    }
+  ],
+  "splitSeed": 20261202,
+  "architecture": [
+    8,
+    16,
+    8,
+    1
+  ],
+  "results": [
+    {
+      "model": "logistic",
+      "seed": 17,
+      "epochs": 34,
+      "validation": {
+        "threshold": 0.55,
+        "tp": 196,
+        "fp": 54,
+        "tn": 429,
+        "fn": 124,
+        "accuracy": 0.7783312577833126,
+        "precision": 0.784,
+        "recall": 0.6125,
+        "specificity": 0.8881987577639752,
+        "f1": 0.6877192982456141,
+        "averagePrecision": 0.7875504811055792,
+        "rocAuc": 0.8231948757763975,
+        "brier": 0.16743256623861547,
+        "prevalence": 0.398505603985056
+      },
+      "test": {
+        "threshold": 0.55,
+        "tp": 189,
+        "fp": 61,
+        "tn": 437,
+        "fn": 131,
+        "accuracy": 0.7652811735941321,
+        "precision": 0.756,
+        "recall": 0.590625,
+        "specificity": 0.8775100401606426,
+        "f1": 0.6631578947368421,
+        "averagePrecision": 0.731352958792525,
+        "rocAuc": 0.8051895080321285,
+        "brier": 0.1760062271812944,
+        "prevalence": 0.39119804400978
+      }
+    },
+    {
+      "model": "logistic",
+      "seed": 43,
+      "epochs": 30,
+      "validation": {
+        "threshold": 0.5,
+        "tp": 214,
+        "fp": 87,
+        "tn": 396,
+        "fn": 106,
+        "accuracy": 0.7596513075965131,
+        "precision": 0.7109634551495017,
+        "recall": 0.66875,
+        "specificity": 0.8198757763975155,
+        "f1": 0.6892109500805152,
+        "averagePrecision": 0.7855068970756622,
+        "rocAuc": 0.8220302795031056,
+        "brier": 0.16904726265375286,
+        "prevalence": 0.398505603985056
+      },
+      "test": {
+        "threshold": 0.5,
+        "tp": 208,
+        "fp": 92,
+        "tn": 406,
+        "fn": 112,
+        "accuracy": 0.7506112469437652,
+        "precision": 0.6933333333333334,
+        "recall": 0.65,
+        "specificity": 0.8152610441767069,
+        "f1": 0.670967741935484,
+        "averagePrecision": 0.7283642278499033,
+        "rocAuc": 0.8018448795180723,
+        "brier": 0.17794136228165933,
+        "prevalence": 0.39119804400978
+      }
+    },
+    {
+      "model": "logistic",
+      "seed": 89,
+      "epochs": 43,
+      "validation": {
+        "threshold": 0.4,
+        "tp": 256,
+        "fp": 158,
+        "tn": 325,
+        "fn": 64,
+        "accuracy": 0.7235367372353674,
+        "precision": 0.6183574879227053,
+        "recall": 0.8,
+        "specificity": 0.6728778467908902,
+        "f1": 0.6975476839237057,
+        "averagePrecision": 0.7877861564753236,
+        "rocAuc": 0.8249223602484472,
+        "brier": 0.166723422985647,
+        "prevalence": 0.398505603985056
+      },
+      "test": {
+        "threshold": 0.4,
+        "tp": 246,
+        "fp": 160,
+        "tn": 338,
+        "fn": 74,
+        "accuracy": 0.7139364303178484,
+        "precision": 0.6059113300492611,
+        "recall": 0.76875,
+        "specificity": 0.678714859437751,
+        "f1": 0.6776859504132232,
+        "averagePrecision": 0.7309543804658429,
+        "rocAuc": 0.8068147590361445,
+        "brier": 0.17522877255677424,
+        "prevalence": 0.39119804400978
+      }
+    },
+    {
+      "model": "neural_network",
+      "seed": 17,
+      "epochs": 58,
+      "validation": {
+        "threshold": 0.4,
+        "tp": 289,
+        "fp": 40,
+        "tn": 443,
+        "fn": 31,
+        "accuracy": 0.9115815691158157,
+        "precision": 0.878419452887538,
+        "recall": 0.903125,
+        "specificity": 0.917184265010352,
+        "f1": 0.8906009244992296,
+        "averagePrecision": 0.9499004499394246,
+        "rocAuc": 0.9640204451345755,
+        "brier": 0.07034097970369922,
+        "prevalence": 0.398505603985056
+      },
+      "test": {
+        "threshold": 0.4,
+        "tp": 283,
+        "fp": 45,
+        "tn": 453,
+        "fn": 37,
+        "accuracy": 0.8997555012224939,
+        "precision": 0.8628048780487805,
+        "recall": 0.884375,
+        "specificity": 0.9096385542168675,
+        "f1": 0.8734567901234569,
+        "averagePrecision": 0.9353622890564994,
+        "rocAuc": 0.9543611947791165,
+        "brier": 0.07800930687966462,
+        "prevalence": 0.39119804400978
+      }
+    },
+    {
+      "model": "neural_network",
+      "seed": 43,
+      "epochs": 59,
+      "validation": {
+        "threshold": 0.25,
+        "tp": 305,
+        "fp": 66,
+        "tn": 417,
+        "fn": 15,
+        "accuracy": 0.8991282689912827,
+        "precision": 0.8221024258760108,
+        "recall": 0.953125,
+        "specificity": 0.8633540372670807,
+        "f1": 0.8827785817655571,
+        "averagePrecision": 0.954792856586368,
+        "rocAuc": 0.9630434782608696,
+        "brier": 0.07008073095606386,
+        "prevalence": 0.398505603985056
+      },
+      "test": {
+        "threshold": 0.25,
+        "tp": 296,
+        "fp": 67,
+        "tn": 431,
+        "fn": 24,
+        "accuracy": 0.8887530562347188,
+        "precision": 0.8154269972451791,
+        "recall": 0.925,
+        "specificity": 0.8654618473895582,
+        "f1": 0.8667642752562226,
+        "averagePrecision": 0.9434959799823421,
+        "rocAuc": 0.958785140562249,
+        "brier": 0.07466814722427416,
+        "prevalence": 0.39119804400978
+      }
+    },
+    {
+      "model": "neural_network",
+      "seed": 89,
+      "epochs": 59,
+      "validation": {
+        "threshold": 0.35,
+        "tp": 297,
+        "fp": 49,
+        "tn": 434,
+        "fn": 23,
+        "accuracy": 0.9103362391033624,
+        "precision": 0.8583815028901735,
+        "recall": 0.928125,
+        "specificity": 0.8985507246376812,
+        "f1": 0.8918918918918919,
+        "averagePrecision": 0.9543082170166572,
+        "rocAuc": 0.9665307971014493,
+        "brier": 0.06659949514478455,
+        "prevalence": 0.398505603985056
+      },
+      "test": {
+        "threshold": 0.35,
+        "tp": 288,
+        "fp": 54,
+        "tn": 444,
+        "fn": 32,
+        "accuracy": 0.8948655256723717,
+        "precision": 0.8421052631578947,
+        "recall": 0.9,
+        "specificity": 0.891566265060241,
+        "f1": 0.8700906344410877,
+        "averagePrecision": 0.9425158368775015,
+        "rocAuc": 0.9591490963855421,
+        "brier": 0.07492930240482525,
+        "prevalence": 0.39119804400978
+      }
+    }
+  ],
+  "limitations": [
+    "One retrospective dataset; no time-aware or independent external validation.",
+    "Account tags are noisy labels, not adjudicated fraud.",
+    "Identical selected feature vectors grouped; related entities may still cross partitions.",
+    "Conflicting feature groups excluded, potentially inflating performance.",
+    "No deployment or contract vulnerability claims. No raw data or trained weights redistributed."
+  ]
+}
