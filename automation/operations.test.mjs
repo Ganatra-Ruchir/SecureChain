@@ -1,0 +1,63 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {emptyWorkspace,appendOperation,replayWorkspace,workspaceSummary} from "../operations/workspace.mjs";
+import {inspectWorkspaceFile,executeWorkspaceFile} from "../operations/local.mjs";
+import {evidenceId} from "../frontend/evidence.mjs";
+const h=n=>"0x"+n.toString(16).padStart(64,"0"),time="2026-12-02T00:00:00.000Z";
+const event=n=>({chainId:1,contract:"0x"+"a".repeat(40),txHash:h(100+n),logIndex:0,kind:"contract_paused",blockNumber:n,blockHash:h(n),topics:[h(42)],data:"0x",finalized:true});
+const checkpoint=(events,height)=>{const p={version:1,scope:"a".repeat(64),height,blockHash:h(height),events};return {...p,integrity:createHash("sha256").update(JSON.stringify([p.scope,p.height,p.blockHash,p.events])).digest("hex")};};
+const cmd=(l,type,payload)=>({expectedHead:l.head,type,actor:"local operator",payload});
+const append=(l,type,payload)=>appendOperation(l,cmd(l,type,payload),time);
+async function seeded(){return append(emptyWorkspace(),"ingest",checkpoint([event(1)],1));}
+const create={id:"case-1",title:"Review administrative pause",severity:"high",evidence:[evidenceId(event(1))]};
+test("persistent domain supports evidence-backed case lifecycle and immutable history",async()=>{
+  let l=await seeded();
+  l=await append(l,"create",create);
+  await assert.rejects(append(l,"transition",{id:"case-1",to:"investigating",reason:"Start review"}),/missing owner/);
+  l=await append(l,"assign",{id:"case-1",owner:"reviewer"});
+  l=await append(l,"transition",{id:"case-1",to:"investigating",reason:"Verify approved change"});
+  l=await append(l,"note",{id:"case-1",note:"Authorization checked locally"});
+  l=await append(l,"ingest",checkpoint([event(1),event(2)],2));
+  l=await append(l,"link",{id:"case-1",evidence:[evidenceId(event(2))]});
+  l=await append(l,"transition",{id:"case-1",to:"resolved",reason:"Operator reviewed approved action"});
+  const summary=await workspaceSummary(l);
+  assert.equal(summary.counts.resolved,1);assert.equal(summary.totalEvidence,2);assert.equal(summary.unlinkedEvidence,0);
+  assert.equal(summary.cases[0].history.length,6);assert.equal(summary.revision,8);
+  assert.equal(l.records[5].payload.events.length,1);
+  await assert.rejects(append(l,"assign",{id:"case-1",owner:"other"}),/assignment/);
+  l=await append(l,"transition",{id:"case-1",to:"investigating",reason:"New evidence needs review"});
+  assert.equal((await workspaceSummary(l)).counts.investigating,1);
+});
+test("reject stale writers, unauthorized references, divergent checkpoint and tampering",async()=>{
+  const l=await seeded();
+  await assert.rejects(appendOperation(l,cmd(emptyWorkspace(),"create",create),time),/revision conflict/);
+  await assert.rejects(append(l,"create",{...create,evidence:["unknown"]}),/imported evidence/);
+  await assert.rejects(append(l,"ingest",checkpoint([event(2)],2)),/prefix/);
+  await assert.rejects(append(l,"ingest",checkpoint([event(1)],1)),/strictly extend/);
+  await assert.rejects(append(l,"ingest",{...checkpoint([event(1),event(2)],2),integrity:"0".repeat(64)}),/checksum mismatch/);
+  const bad=structuredClone(l);bad.records[0].actor="different";
+  await assert.rejects(replayWorkspace(bad),/checksum mismatch/);
+  await assert.rejects(replayWorkspace({...l,head:null}),/head mismatch/);
+  await assert.rejects(appendOperation(l,cmd(l,"create",create),"2026-12-01T00:00:00.000Z"),/time/);
+});
+test("filesystem persistence is atomic, exclusive and fails closed on invalid state",async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"securechain-operations-")),path=join(dir,"workspace.json");
+  try{
+    assert.equal((await inspectWorkspaceFile(path)).revision,0);
+    const first=await executeWorkspaceFile(path,cmd(emptyWorkspace(),"ingest",checkpoint([event(1)],1)),time);
+    const next=await executeWorkspaceFile(path,{expectedHead:first.head,type:"create",actor:"local operator",payload:create},time);
+    assert.equal(next.counts.open,1);
+    assert.deepEqual(await inspectWorkspaceFile(path),next);
+    const before=await readFile(path,"utf8");
+    await assert.rejects(executeWorkspaceFile(path,{expectedHead:first.head,type:"create",actor:"local operator",payload:create},time),/revision conflict/);
+    assert.equal(await readFile(path,"utf8"),before);
+    await writeFile(path+".lock","");await assert.rejects(executeWorkspaceFile(path,{},time),{code:"EEXIST"});
+    await rm(path+".lock");await writeFile(path,"broken");
+    await assert.rejects(executeWorkspaceFile(path,{},time));
+    assert.equal(await readFile(path,"utf8"),"broken");
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
