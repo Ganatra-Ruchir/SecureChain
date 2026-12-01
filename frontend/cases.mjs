@@ -1,0 +1,98 @@
+import {emptyWorkspace,appendOperation,workspaceSummary} from "./workspace.mjs";
+import {evidenceId} from "./evidence.mjs";
+const $=id=>document.getElementById(id),LIMIT=32*1024*1024;
+let ledger=emptyWorkspace(),summary=null,checkpoint=null,selectedEvidence=null,busy=false;
+const status=message=>{$("case-status").textContent=message;};
+const titleCase=s=>s.replaceAll("_"," ");
+function controls(){
+  const selected=summary?.cases.find(c=>c.id===$("case-select").value);
+  $("case-ingest").disabled=busy||!checkpoint||summary?.checkpoint?.integrity===checkpoint.integrity;
+  $("case-create").disabled=busy||!selectedEvidence||!summary?.checkpoint;
+  $("case-export").disabled=busy||!ledger.records.length;
+  $("case-file").disabled=busy||ledger.records.length>0;
+  $("case-assign").disabled=busy||!selected||selected.status==="resolved";
+  $("case-link").disabled=busy||!selected||!selectedEvidence||selected.status==="resolved";
+  $("case-note-add").disabled=busy||!selected;
+  $("case-transition").disabled=busy||!selected||!selected.owner;
+  $("case-transition").textContent=selected?({open:"Start investigation",investigating:"Resolve case",resolved:"Reopen case"})[selected.status]:"Change status";
+  $("case-evidence-id").textContent=selectedEvidence??"Choose an event using Review in the evidence table.";
+}
+function render(){
+  const previous=$("case-select").value;
+  $("case-select").replaceChildren(new Option("Select a case",""));
+  for(const c of summary?.cases??[])$("case-select").append(new Option(c.id+" — "+c.title,c.id));
+  if(summary?.cases.some(c=>c.id===previous))$("case-select").value=previous;
+  for(const k of ["open","investigating","resolved"])$("case-"+k).textContent=summary?String(summary.counts[k]):"—";
+  $("case-unlinked").textContent=summary?String(summary.unlinkedEvidence):"—";
+  $("case-revision").textContent=summary?"Revision "+summary.revision+" · checkpoint "+(summary.checkpoint?.height??"none"):"No ledger imported";
+  showSelected();
+}
+function showSelected(){
+  const c=summary?.cases.find(c=>c.id===$("case-select").value);
+  $("case-details").hidden=!c;
+  $("case-history").replaceChildren();
+  $("case-linked").replaceChildren();
+  if(c){
+    $("case-title").textContent=c.title;
+    $("case-meta").textContent=titleCase(c.status)+" · "+c.severity+" priority (operator assigned) · "+(c.owner??"Unassigned");
+    for(const e of c.evidence){const li=document.createElement("li");li.textContent=e;$("case-linked").append(li);}
+    for(const r of c.history){
+      const li=document.createElement("li");
+      const d=r.detail??{};
+      li.textContent=r.at+" · "+r.actor+" · "+r.type+(d.to?" → "+d.to:"")+(d.owner?" · "+d.owner:"")+(d.reason?" · "+d.reason:"")+(d.note?" · "+d.note:"");
+      $("case-history").append(li);
+    }
+  }
+  controls();
+}
+async function operate(type,payload){
+  if(busy)return;
+  busy=true;controls();
+  try{
+    const candidate=await appendOperation(ledger,{expectedHead:ledger.head,type,actor:$("case-actor").value.trim(),payload});
+    if(new TextEncoder().encode(JSON.stringify(candidate)).length>LIMIT)throw Error("Workspace capacity reached");
+    const result=await workspaceSummary(candidate);
+    ledger=candidate;summary=result;render();
+    if(type==="create"){$("case-select").value=payload.id;showSelected();}
+    status("Operation recorded in this session. Export the ledger to retain changes.");
+  }catch(e){status("Operation rejected: "+e.message);}
+  finally{busy=false;controls();}
+}
+export function setCaseCheckpoint(value,isSample=false){
+  checkpoint=isSample?null:value;
+  selectedEvidence=null;controls();
+}
+export function setCaseEvidence(value,isSample=false){
+  selectedEvidence=value&&!isSample?evidenceId(value):null;controls();
+}
+$("case-file").addEventListener("change",async()=>{
+  const f=$("case-file").files[0];
+  if(!f||busy||ledger.records.length)return;
+  busy=true;controls();
+  try{
+    if(f.size>LIMIT)throw Error("Workspace exceeds 32 MiB");
+    const candidate=JSON.parse(await f.text()),result=await workspaceSummary(candidate);
+    ledger=candidate;summary=result;render();
+    status("Ledger checksums and case history verified locally. Operator identities are not authenticated.");
+  }catch(e){status("Ledger rejected: "+e.message);}
+  finally{$("case-file").value="";busy=false;controls();}
+});
+$("case-ingest").addEventListener("click",()=>{if(checkpoint)operate("ingest",checkpoint);});
+$("case-create-form").addEventListener("submit",e=>{
+  e.preventDefault();if(!selectedEvidence)return;
+  operate("create",{id:$("case-id").value.trim(),title:$("case-name").value.trim(),severity:$("case-severity").value,evidence:[selectedEvidence]});
+});
+$("case-select").addEventListener("change",showSelected);
+$("case-assign").addEventListener("click",()=>operate("assign",{id:$("case-select").value,owner:$("case-owner").value.trim()}));
+$("case-link").addEventListener("click",()=>{if(selectedEvidence)operate("link",{id:$("case-select").value,evidence:[selectedEvidence]});});
+$("case-note-add").addEventListener("click",()=>operate("note",{id:$("case-select").value,note:$("case-note").value.trim()}));
+$("case-transition").addEventListener("click",()=>{
+  const c=summary?.cases.find(c=>c.id===$("case-select").value);
+  if(c)operate("transition",{id:c.id,to:({open:"investigating",investigating:"resolved",resolved:"investigating"})[c.status],reason:$("case-note").value.trim()});
+});
+$("case-export").addEventListener("click",()=>{
+  const url=URL.createObjectURL(new Blob([JSON.stringify(ledger)],{type:"application/json"}));
+  const a=document.createElement("a");a.href=url;a.download="securechain-workspace.json";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+});
+render();
