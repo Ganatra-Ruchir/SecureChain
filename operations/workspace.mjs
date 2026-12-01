@@ -1,10 +1,10 @@
 // Local security operations domain. No network access, signing, or remediation.
 // Hash chaining detects accidental corruption; it does not authenticate operators.
-import {createHash} from "node:crypto";
+
 import {inspectCheckpoint,evidenceId} from "../frontend/evidence.mjs";
 const MAX_RECORDS=2000,MAX_CASES=1000,MAX_LINKS=100;
 const hex=/^[a-f0-9]{64}$/;
-const digest=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value)))),v=>v.toString(16).padStart(2,"0")).join("");
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
 const fail=message=>{throw Error(message);};
 const safeText=(v,max)=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=max&&!/[\u0000-\u001f\u007f]/u.test(v);
@@ -70,7 +70,7 @@ export async function replayWorkspace(ledger){
        (state.lastTime!==null&&r.at<state.lastTime)||typeof r.hash!=="string"||!hex.test(r.hash))
       fail("Invalid ledger sequence, actor or timestamp");
     const {hash,...body}=r;
-    if(hash!==digest(body))fail("Ledger record checksum mismatch");
+    if(hash!==await digest(body))fail("Ledger record checksum mismatch");
     await apply(state,r);
     state.head=hash;state.revision=r.sequence;state.lastTime=r.at;
   }
@@ -95,7 +95,7 @@ export async function appendOperation(ledger,command,at=new Date().toISOString()
     p={...p,events:p.events.slice(prior?.events.length??0)};
   }
   const body={sequence:state.revision+1,previous:state.head,type:command.type,actor:command.actor,at,payload:p};
-  const record={...body,hash:digest(body)};
+  const record={...body,hash:await digest(body)};
   await apply(state,record);
   return {version:1,head:record.hash,records:[...ledger.records,record]};
 }
