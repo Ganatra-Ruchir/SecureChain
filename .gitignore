@@ -10,3 +10,9 @@ state.json.*
 ml/local/
 *.local-model.json
 *.local-features.json
+
+# Local compiler output and private contract audit inputs/reports
+contract-checks/out/
+contract-checks/cache/
+contract-checks/fixture-audit.json
+contract-checks/local/
