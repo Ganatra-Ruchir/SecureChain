@@ -1,0 +1,61 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {verifyBlock} from "./finality.mjs";
+const contract="0x"+"a".repeat(40), topic="0x"+"b".repeat(64);
+const hash="0x"+"c".repeat(64), txHash="0x"+"d".repeat(64);
+const policy={chainId:1,contracts:[contract],events:[{topic,kind:"contract_paused"}]};
+const log={address:contract,blockHash:hash,blockNumber:"0x8",transactionHash:txHash,
+  logIndex:"0x0",topics:[topic],data:"0x",removed:false};
+function provider({chain="0x1",tip="0x9",blockHash=hash,logs=[log],failures=0}={}) {
+  const calls=[];
+  const rpc=async(method,params)=>{
+    calls.push(method);
+    if(failures-->0)throw new Error("transient");
+    if(method==="eth_chainId")return chain;
+    if(method==="eth_getBlockByNumber")return {number:params[0]==="finalized"?tip:"0x8",hash:blockHash};
+    if(method==="eth_getLogs"){
+      assert.deepEqual(params,[{blockHash:hash,address:[contract],topics:[[topic]]}]);
+      return logs;
+    }
+    throw new Error("Unexpected method");
+  };
+  return {rpc,calls};
+}
+test("verifies authorized logs with two distinct read-only providers",async()=>{
+  const a=provider(),b=provider();
+  const result=await verifyBlock(policy,8,a.rpc,b.rpc);
+  assert.equal(result.source,"two_provider_agreement_not_consensus_proof");
+  assert.equal(result.events.length,1);
+  assert.equal(result.events[0].kind,"contract_paused");
+  assert.equal(result.events[0].finalized,true);
+  assert.deepEqual(a.calls,["eth_chainId","eth_getBlockByNumber","eth_getBlockByNumber","eth_getLogs"]);
+});
+test("rejects wrong chain and identical provider",async()=>{
+  const a=provider();
+  await assert.rejects(verifyBlock(policy,8,a.rpc,provider({chain:"0x2"}).rpc),/Chain ID/);
+  await assert.rejects(verifyBlock(policy,8,a.rpc,a.rpc),/Invalid verification/);
+});
+test("rejects insufficient finality and divergent canonical hash",async()=>{
+  await assert.rejects(verifyBlock(policy,8,provider().rpc,provider({tip:"0x7"}).rpc),/Finality/);
+  await assert.rejects(verifyBlock(policy,8,provider().rpc,provider({tip:"0xa",blockHash:txHash}).rpc),/Canonical/);
+});
+test("rejects removed, unauthorized, duplicate and divergent logs",async()=>{
+  for(const logs of [[{...log,removed:true}],[{...log,address:"0x"+"e".repeat(40)}],[log,log],[{...log,topics:[txHash]}]]){
+    await assert.rejects(verifyBlock(policy,8,provider().rpc,provider({logs}).rpc));
+  }
+  await assert.rejects(verifyBlock(policy,8,provider().rpc,provider({logs:[]}).rpc),/Provider log disagreement/);
+  await assert.rejects(verifyBlock(policy,8,provider().rpc,provider({logs:[{...log,data:"0x01"}]}).rpc),/Provider log disagreement/);
+});
+test("bounds retry attempts and supports one transient failure",async()=>{
+  const a=provider({failures:1});
+  await verifyBlock(policy,8,a.rpc,provider().rpc);
+  assert.equal(a.calls.filter(m=>m==="eth_chainId").length,2);
+  const b=provider({failures:3});
+  await assert.rejects(verifyBlock(policy,8,b.rpc,provider().rpc),/RPC unavailable/);
+  assert.equal(b.calls.length,2);
+});
+test("rejects invalid or empty chain policy before any RPC",async()=>{
+  const a=provider();
+  await assert.rejects(verifyBlock({...policy,contracts:[]},8,a.rpc,provider().rpc),/Invalid monitoring scope/);
+  assert.equal(a.calls.length,0);
+});
