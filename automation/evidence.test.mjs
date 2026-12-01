@@ -30,3 +30,20 @@ test("policy export validates and deduplicates authorized addresses",()=>{
   assert.throws(()=>makePolicy("0",c,h,"contract_paused"));
   assert.throws(()=>makePolicy("1","bad",h,"contract_paused"));
 });
+test("checksum-valid contradictory evidence is rejected before analysis",async()=>{
+  const other="0x"+"c".repeat(64),third="0x"+"d".repeat(64);
+  const earlier={...e,blockNumber:7,blockHash:other,txHash:third};
+  for(const events of [
+    [e,{...earlier,chainId:2}],
+    [e,{...e,txHash:other}],
+    [earlier,{...earlier,blockHash:third,logIndex:1}],
+    [e,{...earlier,blockHash:h}],
+    [e,{...earlier,txHash:h,logIndex:1}]
+  ])await assert.rejects(inspectCheckpoint(state(events)),/Contradictory/);
+});
+test("valid repeated log positions across blocks and multiple logs per transaction are allowed",async()=>{
+  const earlier={...e,blockNumber:7,blockHash:"0x"+"c".repeat(64),txHash:"0x"+"d".repeat(64)};
+  const valid=state([earlier,e,{...e,logIndex:1}]);
+  assert.deepEqual(await inspectCheckpoint(valid),valid);
+  assert.deepEqual(await inspectCheckpoint(state([])),state([]));
+});
