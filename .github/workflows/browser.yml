@@ -1,0 +1,25 @@
+name: Browser checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  chromium:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - working-directory: browser
+        run: npm install --ignore-scripts --no-audit --no-fund
+      - working-directory: browser
+        run: npx --no-install playwright install --with-deps chromium
+      - working-directory: browser
+        run: node smoke.mjs
+      - working-directory: browser
+        run: npm sbom --sbom-format cyclonedx --include=dev > browser-sbom.json
+      - run: |
+          sha256sum frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs browser/browser-sbom.json > console.sha256
+          sha256sum --check console.sha256

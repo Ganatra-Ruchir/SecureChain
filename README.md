@@ -1,6 +1,6 @@
 # SecureChain
 
-Defensive, read-only EVM contract event monitoring and evidence review. This is a development-stage open-source project, not an audited enterprise security product.
+Defensive, read-only EVM contract event monitoring and evidence review. Development-stage open source, not an audited enterprise security product.
 
 ## Working components
 
@@ -9,11 +9,12 @@ Defensive, read-only EVM contract event monitoring and evidence review. This is 
 - Atomic checkpoint and evidence persistence, exclusive writer lock, fail-closed recovery.
 - Operator-configured HTTPS JSON-RPC transport with read-only method allowlist, bounded responses, no redirects, and request deadlines.
 - Bounded serial monitoring cycles; deterministic evidence summaries (not AI).
-- Node.js regression suite and GitHub Actions CI.
+- Responsive local evidence console: checkpoint schema/checksum validation, search, filters, pagination, review transitions, review export and single-event policy export.
+- Node regression tests and Chromium smoke workflow. Browser toolchain pinned to Playwright 1.65.0; CI generates a test-toolchain CycloneDX SBOM and checks a SHA-256 manifest. These are not a signed artifact attestation or a complete legacy-stack inventory.
 
 ## Start
 
-Requires Node.js 22+; automation has no third-party runtime dependencies.
+Requires Node.js 22+; automation and dashboard have no third-party runtime dependencies.
 
 ```sh
 node --test automation/*.test.mjs
@@ -24,17 +25,17 @@ Create monitor.local.json locally with checkpoint (trusted writable path), start
 
 The monitor scans one finalized block per cycle and stops on errors, including unavailable finality. Provider agreement is not consensus proof. Distinct hostnames are not proof of independent operators. Operator controls endpoint selection and network egress; never expose this transport as a public URL proxy.
 
-See [automation notes](automation/README.md) for recovery and provenance limits.
+Open the evidence console using the instructions in [frontend/README.md](frontend/README.md). See [automation notes](automation/README.md) for recovery and provenance limits.
 
 ## Architecture
 
-Trusted operator configuration → read-only RPC pair → block/log agreement → atomic checkpoint → evidence review.
+Trusted operator configuration → read-only RPC pair → block/log agreement → atomic checkpoint → local evidence console → exported review.
 
 No signing, private keys, transaction submission, automatic remediation, or paid infrastructure required by the code. No claim of independent security certification, throughput, uptime, ML accuracy or live-chain validation is made. The old Docker Compose and frontend package manifest are legacy scaffolding, not a runnable integrated stack.
 
 ## Remaining work
 
-Live-chain validation, dashboard and incident workflow, policy UI, static/invariant contract checks, dependency SBOM and artifact verification, browser testing, evidence-grounded AI integration. A passing regression suite is not a security audit.
+Live-chain validation, persistent incident decisions and audit history, full multi-event policy editor, static/invariant contract checks, complete supply-chain inventory and independently verified release artifacts, broader accessibility and security testing, evidence-grounded AI integration. A passing regression suite is not a security audit.
 
 ## License
 
