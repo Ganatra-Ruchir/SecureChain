@@ -56,10 +56,17 @@ export function filterEvidence(events,{query="",kind="all",status="all",reviews=
 export function makePolicy(chainId,contracts,topic,kind){
   const n=Number(chainId);
   const list=[...new Set(contracts.split(/\s+/).filter(Boolean).map(x=>x.toLowerCase()))];
-  topic=topic.trim().toLowerCase();
-  if(!Number.isSafeInteger(n)||n<1||!list.length||list.length>100||!list.every(x=>address.test(x))||!hash.test(topic)||!kinds.has(kind))
-    throw Error("Enter a positive chain ID, valid contract addresses and a 32-byte event topic");
-  return {chainId:n,contracts:list,events:[{topic,kind}]};
+  if(!Number.isSafeInteger(n)||n<1||!list.length||list.length>100||!list.every(x=>address.test(x)))
+    throw Error("Enter a positive chain ID and valid authorized contract addresses");
+  const input=Array.isArray(topic)?topic:[{topic,kind}];
+  if(input.length<1||input.length>3)throw Error("Choose one to three event topics");
+  const seen=new Set(),events=input.map(row=>{
+    const value=typeof row?.topic==="string"?row.topic.trim().toLowerCase():"";
+    if(!hash.test(value)||!kinds.has(row?.kind)||seen.has(value))
+      throw Error("Enter unique 32-byte event topics and valid event types");
+    seen.add(value);return {topic:value,kind:row.kind};
+  });
+  return {chainId:n,contracts:list,events};
 }
 
 const MAX_HISTORY=10000;
