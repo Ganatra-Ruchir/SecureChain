@@ -1,6 +1,6 @@
 import {inspectCheckpoint,evidenceId,evidenceSummary,filterEvidence,makePolicy,appendReview,replayHistory,exportReview,restoreReview} from "./evidence.mjs";
 const $=id=>document.getElementById(id),reviews=new Map(),pageSize=25;
-let state=null,page=0,selected=null,history=[],revision=0;
+let state=null,page=0,selected=null,history=[],revision=0,sample=false;
 const label=s=>s.replaceAll("_"," ");
 function download(name,value){
   const url=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:"application/json"}));
@@ -18,13 +18,20 @@ function render(){
   for(const e of filtered.slice(page*pageSize,(page+1)*pageSize)){
     const row=document.createElement("tr");
     cell(row,label(e.kind));cell(row,e.chainId+" / "+e.blockNumber);const addr=cell(row,e.contract.slice(0,10)+"…"+e.contract.slice(-6));addr.title=e.contract;
-    cell(row,label(reviews.get(evidenceId(e))?.status??"review_required"));
+    const status=reviews.get(evidenceId(e))?.status??"review_required";const statusCell=cell(row,"");const badge=document.createElement("span");badge.className="review-status "+status;badge.textContent=label(status);statusCell.append(badge);
     const btn=document.createElement("button");btn.textContent="Review";btn.setAttribute("aria-label","Review "+e.kind+" at block "+e.blockNumber+", log "+e.logIndex);
     btn.addEventListener("click",()=>showDetail(e));cell(row,"").append(btn);$("rows").append(row);
   }
   $("pageinfo").textContent=filtered.length?String(page*pageSize+1)+"–"+Math.min((page+1)*pageSize,filtered.length)+" of "+filtered.length:"0 events";
   $("prev").disabled=page===0;$("next").disabled=(page+1)*pageSize>=filtered.length;
-  $("export").disabled=!state;$("restore").disabled=!state;
+  $("export").disabled=!state||sample;$("restore").disabled=!state||sample;
+  const totals={ownership_changed:0,contract_paused:0,contract_upgraded:0};
+  for(const e of events)totals[e.kind]++;
+  for(const [key,id] of [["ownership_changed","ownership"],["contract_paused","paused"],["contract_upgraded","upgrade"]]){
+    $(id+"-count").textContent=state?String(totals[key]):"—";
+    $(id+"-bar").max=Math.max(1,events.length);$(id+"-bar").value=totals[key];
+  }
+  $("distribution-context").textContent=!state?"Import a checkpoint or explore a clearly labeled sample.":sample?"Synthetic example — not observed blockchain activity.":"Counts from the imported checkpoint only.";
 }
 function showDetail(e){
   selected=e;const current=reviews.get(evidenceId(e));
@@ -38,13 +45,34 @@ function showDetail(e){
   $("note").focus();
 }
 let generation=0;
+$("choose-file").addEventListener("click",()=>$("file").click());
+$("demo").addEventListener("click",async()=>{
+  if(state&&!sample&&history.length){$("notice").textContent="Export your current review and reload before opening a sample.";return;}
+  const token=++generation;
+  try{
+    const h=n=>"0x"+n.toString(16).padStart(64,"0");
+    const events=Array.from({length:9},(_,i)=>({chainId:1,contract:"0x"+String(i%3+1).repeat(40),txHash:h(100+i),logIndex:0,
+      kind:["ownership_changed","contract_paused","contract_upgraded","ownership_changed","contract_paused"][i%5],
+      blockNumber:1000+i,blockHash:h(1000+i),topics:[h(1+i%3)],data:"0x",finalized:true}));
+    const demo={version:1,scope:"d".repeat(64),height:1008,blockHash:h(1008),events};
+    const bytes=new TextEncoder().encode(JSON.stringify([demo.scope,demo.height,demo.blockHash,demo.events]));
+    demo.integrity=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+    const checked=await inspectCheckpoint(demo);
+    if(token!==generation)return;
+    state=checked;sample=true;history=[];reviews.clear();revision++;page=0;selected=null;$("detail").hidden=true;
+    $("checkpoint").textContent="Sample block 1008";
+    $("notice").textContent="SAMPLE WORKSPACE — synthetic records, not real blockchain events. Review export and restore disabled.";
+    render();
+    $("evidence").scrollIntoView({behavior:"auto",block:"start"});
+  }catch(e){if(token===generation)$("notice").textContent="Sample unavailable: "+e.message;}
+});
 $("file").addEventListener("change",async()=>{
   const file=$("file").files[0],token=++generation;if(!file)return;
   try{
     if(file.size>32*1024*1024)throw Error("Checkpoint exceeds 32 MiB");
     const imported=await inspectCheckpoint(JSON.parse(await file.text()));
     if(token!==generation)return;
-    state=imported;reviews.clear();history=[];revision++;page=0;selected=null;$("detail").hidden=true;
+    state=imported;sample=false;reviews.clear();history=[];revision++;page=0;selected=null;$("detail").hidden=true;
     $("checkpoint").textContent="Checkpoint block "+state.height;
     $("notice").textContent="Checkpoint schema and checksum verified locally. Provider provenance is not independently verified by this console.";
     render();
@@ -56,19 +84,19 @@ $("transition").addEventListener("click",()=>{
   try{
     history=appendReview(state,history,id,current==="investigating"?"resolved":"investigating",$("note").value);revision++;
     reviews.clear();for(const [key,value] of replayHistory(state,history))reviews.set(key,value);
-    render();showDetail(selected);$("notice").textContent="Review status changed in this session. Export to retain the decision.";
+    render();showDetail(selected);$("notice").textContent=sample?"SAMPLE WORKSPACE — synthetic review changed. Export disabled.":"Review status changed in this session. Export to retain the decision.";
   }catch(e){$("notice").textContent=e.message;}
 });
 for(const id of ["search","kind","status"])$(id).addEventListener(id==="search"?"input":"change",()=>{page=0;render();});
 $("prev").addEventListener("click",()=>{page--;render();});$("next").addEventListener("click",()=>{page++;render();});
 $("export").addEventListener("click",async()=>{
-  if(!state)return;
+  if(!state||sample)return;
   try{download("securechain-review.json",await exportReview(state,history));}
   catch(e){$("notice").textContent="Export rejected: "+e.message;}
 });
 $("restore").addEventListener("change",async()=>{
   const file=$("restore").files[0],snapshot=state,at=revision;
-  if(!file||!snapshot)return;
+  if(!file||!snapshot||sample)return;
   try{
     if(file.size>16*1024*1024)throw Error("Review archive exceeds 16 MiB");
     if(history.length)throw Error("Export current review and reimport its checkpoint before restoring another archive");

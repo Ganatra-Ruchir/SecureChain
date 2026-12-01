@@ -27,6 +27,12 @@ try{
   assert.equal(await page.locator("h1").innerText(),"Contract evidence console");
   assert.equal(await page.locator("#total").innerText(),"—");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"mobile page overflows");
+  await page.getByRole("button",{name:"Explore sample workspace"}).click();
+  await page.waitForFunction(()=>document.getElementById("total").textContent==="9");
+  assert.match(await page.locator("#notice").innerText(),/SAMPLE WORKSPACE/);
+  assert.equal(await page.locator("#export").isDisabled(),true);
+  assert.equal(await page.locator("#restore").isDisabled(),true);
+  assert.equal(await page.locator("#ownership-count").innerText(),"4");
   const hash="0x"+"a".repeat(64),contract="0x"+"b".repeat(40);
   const event={chainId:1,contract,txHash:hash,logIndex:0,kind:"contract_paused",blockNumber:8,blockHash:hash,topics:[hash],data:"0x",finalized:true};
   const checkpoint={version:1,scope:"a".repeat(64),height:8,blockHash:hash,events:[event]};
