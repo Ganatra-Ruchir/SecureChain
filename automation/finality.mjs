@@ -47,7 +47,7 @@ async function read(provider, method, params) {
   }
 }
 function block(raw) {
-  return {number: number(raw?.number), hash: lower(raw?.hash, hash)};
+  return {number: number(raw?.number), hash: lower(raw?.hash, hash), parentHash: lower(raw?.parentHash, hash)};
 }
 function normalize(logs, policy, target) {
   if (!Array.isArray(logs) || logs.length > 10000) throw new Error("Invalid log batch");
@@ -69,6 +69,9 @@ function normalize(logs, policy, target) {
       blockNumber:target.number, blockHash:target.hash, topics, data, finalized:true};
   }).sort((a,b) => a.logIndex - b.logIndex);
 }
+export class FinalityPending extends Error {
+  constructor(height){super("Finality pending for requested block");this.name="FinalityPending";this.height=height;}
+}
 export async function verifyBlock(policy, height, primary, witness) {
   const s = scope(policy);
   if (!Number.isSafeInteger(height) || height < 0 || typeof primary !== "function" ||
@@ -78,17 +81,18 @@ export async function verifyBlock(policy, height, primary, witness) {
   if ((await pair("eth_chainId", [])).some(v => number(v) !== s.chainId))
     throw new Error("Chain ID mismatch");
   const tips = (await pair("eth_getBlockByNumber", ["finalized", false])).map(block);
-  if (tips.some(t => t.number < height) ||
-      (tips[0].number === tips[1].number && tips[0].hash !== tips[1].hash))
+  if (tips[0].number === tips[1].number && (tips[0].hash !== tips[1].hash || tips[0].parentHash !== tips[1].parentHash))
     throw new Error("Finality disagreement");
+  if (tips.every(t => t.number < height)) throw new FinalityPending(height);
+  if (tips.some(t => t.number < height)) throw new Error("Finality disagreement");
   const blocks = (await pair("eth_getBlockByNumber", [hex(height), false])).map(block);
   const target = blocks[0];
-  if (blocks.some(t => t.number !== height || t.hash !== target.hash) ||
-      tips.some(t => t.number === height && t.hash !== target.hash))
+  if (blocks.some(t => t.number !== height || t.hash !== target.hash || t.parentHash !== target.parentHash) ||
+      tips.some(t => t.number === height && (t.hash !== target.hash || t.parentHash !== target.parentHash)))
     throw new Error("Canonical block disagreement");
   const filter = {blockHash:target.hash, address:s.contracts, topics:[[...s.events.keys()]]};
   const logs = (await pair("eth_getLogs", [filter])).map(l => normalize(l,s,target));
   if (JSON.stringify(logs[0]) !== JSON.stringify(logs[1])) throw new Error("Provider log disagreement");
   return {source:"two_provider_agreement_not_consensus_proof", chainId:s.chainId,
-    blockNumber:height, blockHash:target.hash, events:logs[0]};
+    blockNumber:height, blockHash:target.hash, parentHash:target.parentHash, events:logs[0]};
 }

@@ -1,0 +1,15 @@
+[profile.default]
+src = "src"
+test = "test"
+out = "out"
+cache_path = "cache"
+solc_version = "0.8.39"
+evm_version = "cancun"
+ffi = false
+fs_permissions = []
+[profile.default.fuzz]
+runs = 256
+[profile.default.invariant]
+runs = 128
+depth = 32
+fail_on_revert = true

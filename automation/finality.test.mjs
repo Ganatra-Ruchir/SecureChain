@@ -1,18 +1,18 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {verifyBlock} from "./finality.mjs";
+import {verifyBlock,FinalityPending} from "./finality.mjs";
 const contract="0x"+"a".repeat(40), topic="0x"+"b".repeat(64);
 const hash="0x"+"c".repeat(64), txHash="0x"+"d".repeat(64);
 const policy={chainId:1,contracts:[contract],events:[{topic,kind:"contract_paused"}]};
 const log={address:contract,blockHash:hash,blockNumber:"0x8",transactionHash:txHash,
   logIndex:"0x0",topics:[topic],data:"0x",removed:false};
-function provider({chain="0x1",tip="0x9",blockHash=hash,logs=[log],failures=0}={}) {
+function provider({chain="0x1",tip="0x9",blockHash=hash,parentHash=txHash,logs=[log],failures=0}={}) {
   const calls=[];
   const rpc=async(method,params)=>{
     calls.push(method);
     if(failures-->0)throw new Error("transient");
     if(method==="eth_chainId")return chain;
-    if(method==="eth_getBlockByNumber")return {number:params[0]==="finalized"?tip:"0x8",hash:blockHash};
+    if(method==="eth_getBlockByNumber")return {number:params[0]==="finalized"?tip:"0x8",hash:blockHash,parentHash};
     if(method==="eth_getLogs"){
       assert.deepEqual(params,[{blockHash:hash,address:[contract],topics:[[topic]]}]);
       return logs;
@@ -58,4 +58,16 @@ test("rejects invalid or empty chain policy before any RPC",async()=>{
   const a=provider();
   await assert.rejects(verifyBlock({...policy,contracts:[]},8,a.rpc,provider().rpc),/Invalid monitoring scope/);
   assert.equal(a.calls.length,0);
+});
+
+test("both finalized tips below target is no-work, disagreement is not",async()=>{
+  await assert.rejects(verifyBlock(policy,8,provider({tip:"0x7"}).rpc,provider({tip:"0x7"}).rpc),FinalityPending);
+  await assert.rejects(verifyBlock(policy,8,provider({tip:"0x7"}).rpc,provider({tip:"0x7",blockHash:txHash}).rpc),e=>!(e instanceof FinalityPending)&&/disagreement/.test(e.message));
+});
+
+test("rejects divergent parent hashes even when the block hash agrees",async()=>{
+  await assert.rejects(verifyBlock(policy,8,provider().rpc,provider({parentHash:hash}).rpc),/disagreement/);
+  await assert.rejects(verifyBlock(policy,8,provider({parentHash:null}).rpc,provider({parentHash:null}).rpc),/Invalid RPC value/);
+  const result=await verifyBlock(policy,8,provider().rpc,provider().rpc);
+  assert.equal(result.parentHash,txHash);
 });

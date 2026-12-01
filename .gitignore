@@ -1,0 +1,18 @@
+node_modules/
+.env
+.env.*
+monitor.local.json
+state.json
+state.json.*
+*.lock.tmp
+
+# Keep local training datasets, checkpoints and model manifests out of git
+ml/local/
+*.local-model.json
+*.local-features.json
+
+# Local compiler output and private contract audit inputs/reports
+contract-checks/out/
+contract-checks/cache/
+contract-checks/fixture-audit.json
+contract-checks/local/

@@ -1,7 +1,7 @@
 import {open, rename, unlink} from "node:fs/promises";
 import {dirname} from "node:path";
 import {createHash, randomUUID} from "node:crypto";
-import {verifyBlock} from "./finality.mjs";
+import {verifyBlock,FinalityPending} from "./finality.mjs";
 const MAX_BYTES=32*1024*1024, MAX_EVENTS=50000;
 const hash=/^0x[0-9a-f]{64}$/;
 const digest=v=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -63,13 +63,16 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
     let ids=new Set(),height=startHeight;
     if(prior!==null){
       ids=validate(prior,fp,startHeight,policy);
-      const last=await verifyBlock(policy,prior.height,primary,witness);
+      let last;
+      try{last=await verifyBlock(policy,prior.height,primary,witness);}
+      catch(e){if(e instanceof FinalityPending)throw Error("Finality regressed below persisted checkpoint; manual review required");throw e;}
       if(last.blockHash!==prior.blockHash||
          digest(last.events)!==digest(prior.events.filter(e=>e.blockNumber===prior.height)))
         throw new Error("Checkpoint evidence disagreement; manual review required");
       height=prior.height+1;
     }
     const next=await verifyBlock(policy,height,primary,witness);
+    if(prior!==null&&next.parentHash!==prior.blockHash)throw new Error("Checkpoint parent hash disagreement; manual review required");
     if(next.events.some(e=>ids.has(id(e))))throw new Error("Repeated event across blocks");
     const events=[...(prior?.events??[]),...next.events];
     if(events.length>MAX_EVENTS)throw new Error("Checkpoint capacity reached");

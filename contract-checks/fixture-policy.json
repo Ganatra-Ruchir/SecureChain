@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "allowedSurface": [
+    "constructor:constructor(address):nonpayable:()",
+    "error:Unauthorized()",
+    "event:PauseChanged(bool,uint256):false:00",
+    "function:owner():view:(address)",
+    "function:paused():view:(bool)",
+    "function:revisions():view:(uint256)",
+    "function:setPaused(bool):nonpayable:()"
+  ]
+}

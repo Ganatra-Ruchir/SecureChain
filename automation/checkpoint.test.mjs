@@ -8,12 +8,12 @@ const contract="0x"+"a".repeat(40),topic="0x"+"b".repeat(64);
 const policy={chainId:1,contracts:[contract],events:[{topic,kind:"contract_paused"}]};
 const hash=n=>"0x"+n.toString(16).padStart(64,"0");
 const hex=n=>"0x"+n.toString(16);
-function provider({tip=10,changed=false,repeat=false}={}){
+function provider({tip=10,changed=false,repeat=false,wrongParent=false}={}){
   return async(method,params)=>{
     if(method==="eth_chainId")return "0x1";
     if(method==="eth_getBlockByNumber"){
       const height=params[0]==="finalized"?tip:Number(params[0]);
-      return {number:hex(height),hash:hash(height+(changed&&height===8?100:0))};
+      return {number:hex(height),hash:hash(height+(changed&&height===8?100:0)),parentHash:hash(wrongParent&&height===9?99:Math.max(0,height-1))};
     }
     if(method==="eth_getLogs"){
       const h=Number(BigInt(params[0].blockHash));
@@ -57,4 +57,19 @@ test("corrupt checkpoint fails closed; existing lock blocks second writer",()=>f
   assert.equal(await readFile(p,"utf8"),"broken");
   await writeFile(p+".lock","");
   await assert.rejects(scanOnce(p,policy,8,provider(),provider()),{code:"EEXIST"});
+}));
+
+test("regressed finality below the durable checkpoint is a hard stop",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8");
+  await assert.rejects(scanOnce(p,policy,8,provider({tip:7}),provider({tip:7})),/regressed/);
+  assert.equal(await readFile(p,"utf8"),before);
+}));
+
+test("both providers agreeing on a disconnected successor cannot advance state",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8");
+  await assert.rejects(scanOnce(p,policy,8,provider({wrongParent:true}),provider({wrongParent:true})),/parent hash disagreement/);
+  assert.equal(await readFile(p,"utf8"),before);
+  assert.equal((await scanOnce(p,policy,8,provider(),provider())).height,9);
 }));

@@ -1,0 +1,32 @@
+name: Local contract checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  contract-fixture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.10.1
+          cache: false
+      - working-directory: contract-checks
+        run: |
+          forge --version
+          forge build
+          forge lint
+          forge test --offline -vv
+          node audit.mjs out/AdminFixture.sol/AdminFixture.json fixture-policy.json fixture-audit.json
+          cat fixture-audit.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: local-fixture-abi-audit
+          path: contract-checks/fixture-audit.json
+          if-no-files-found: error
+          retention-days: 7
