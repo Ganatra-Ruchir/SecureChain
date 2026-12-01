@@ -72,6 +72,7 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
       height=prior.height+1;
     }
     const next=await verifyBlock(policy,height,primary,witness);
+    if(prior!==null&&next.parentHash!==prior.blockHash)throw new Error("Checkpoint parent hash disagreement; manual review required");
     if(next.events.some(e=>ids.has(id(e))))throw new Error("Repeated event across blocks");
     const events=[...(prior?.events??[]),...next.events];
     if(events.length>MAX_EVENTS)throw new Error("Checkpoint capacity reached");
