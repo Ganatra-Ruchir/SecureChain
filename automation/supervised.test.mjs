@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {trainSupervised,inspectModel,researchPredict,FEATURES,LABELS} from "../ml/supervised.mjs";
+import {trainSupervised,inspectModel,researchPredict,evaluateExternal,FEATURES,LABELS} from "../ml/supervised.mjs";
 const h=x=>createHash("sha256").update(String(x)).digest("hex");
 function fixture(){
  return {version:1,provenance:{source:"generated fixture",version:"1",license:"original",originalSha256:h("fixture"),kind:"synthetic"},
@@ -35,4 +35,44 @@ test("checks manifest checksum and rejects extrapolation",()=>{
  const result=researchPredict(m,d.rows[1].features);assert.equal(result.status,"research_only");
  assert.equal(result.labels[0].contributions.length,6);
  assert.equal(researchPredict(m,{...d.rows[1].features,source_lines:1000000}).status,"abstained");
+});
+
+function externalFixture(){
+ const d=fixture();d.provenance={source:"simulated second source",version:"1",license:"original",originalSha256:h("external"),kind:"authorized_local"};
+ d.rows=d.rows.slice(0,120).map((r,i)=>({...r,id:h("external-id"+i),family:h("external-family"+i),
+  observedAt:new Date(Date.UTC(2022,0,i+1)).toISOString().slice(0,10),
+  features:{...r.features,bytecode_bytes:101+i}}));
+ return d;
+}
+test("external evaluator freezes the development model and reports coverage",()=>{
+ const d=fixture();d.provenance.kind="authorized_local";const model=trainSupervised(d);
+ const future=externalFixture(),r=evaluateExternal(model,d,future);
+ assert.equal(r.totalRows,120);assert.equal(r.eligibleRows,120);assert.equal(r.coverage,1);
+ assert.ok(r.heads.every(x=>x.status==="candidate_gate_passed"));
+ assert.ok(r.heads.every(x=>x.metrics.tp+x.metrics.fp+x.metrics.tn+x.metrics.fn===120));
+ assert.equal(r.modelIntegrity,model.integrity);
+ future.rows[0].features.bytecode_bytes=999999;
+ const o=evaluateExternal(model,d,future);assert.equal(o.abstainedRows,1);
+ assert.equal(o.eligibleRows,119);assert.equal(o.heads[0].eligibleSupport.positive+o.heads[0].eligibleSupport.negative,119);
+});
+test("external evaluator rejects temporal, family, identifier, feature and source overlap",()=>{
+ const d=fixture();d.provenance.kind="authorized_local";const m=trainSupervised(d);
+ const change=(fn,re)=>{const x=externalFixture();fn(x);assert.throws(()=>evaluateExternal(m,d,x),re);};
+ change(x=>x.rows[0].observedAt=d.rows.at(-1).observedAt,/follow all/);
+ change(x=>x.rows[0].family=d.rows[0].family,/overlaps/);
+ change(x=>x.rows[0].id=d.rows[0].id,/overlaps/);
+ change(x=>x.rows[0].features={...d.rows[0].features},/overlaps/);
+ change(x=>x.provenance.originalSha256=d.provenance.originalSha256,/different source/);
+ change(x=>x.provenance.source=d.provenance.source,/different source/);
+ change(x=>x.provenance.kind="synthetic",/nonsynthetic/);
+ const changed=structuredClone(d);changed.provenance.version="2";
+ assert.throws(()=>evaluateExternal(m,changed,externalFixture()),/does not reproduce/);
+});
+test("external evaluator abstains for inadequate coverage or support",()=>{
+ const d=fixture();d.provenance.kind="authorized_local";const m=trainSupervised(d),x=externalFixture();
+ for(let i=0;i<30;i++)x.rows[i].features.bytecode_bytes=100000+i;
+ const r=evaluateExternal(m,d,x);
+ assert.equal(r.coverage,.75);assert.ok(r.heads.every(h=>h.status==="candidate_gate_failed"));
+ for(const row of x.rows)row.labels.reentrancy=0;
+ assert.equal(evaluateExternal(m,d,x).heads[2].status,"abstained");
 });
