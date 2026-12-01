@@ -47,3 +47,13 @@ test("valid repeated log positions across blocks and multiple logs per transacti
   assert.deepEqual(await inspectCheckpoint(valid),valid);
   assert.deepEqual(await inspectCheckpoint(state([])),state([]));
 });
+
+test("multi-event policy matches monitor bounds and rejects ambiguous topics",()=>{
+  const other="0x"+"c".repeat(64),third="0x"+"d".repeat(64);
+  const entries=[{topic:h,kind:"contract_paused"},{topic:other,kind:"ownership_changed"},{topic:third,kind:"contract_upgraded"}];
+  assert.deepEqual(makePolicy("1",c,entries).events,entries);
+  assert.throws(()=>makePolicy("1",c,[]),/one to three/);
+  assert.throws(()=>makePolicy("1",c,[...entries,entries[0]]),/one to three/);
+  assert.throws(()=>makePolicy("1",c,[entries[0],{...entries[1],topic:h.toUpperCase()}]),/unique/);
+  assert.throws(()=>makePolicy("1",c,[{topic:other,kind:"unknown"}]),/valid event/);
+});
