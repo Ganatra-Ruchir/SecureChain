@@ -157,7 +157,7 @@ $("restore").addEventListener("change",async()=>{
 });
 $("policy-form").addEventListener("submit",e=>{
   e.preventDefault();
-  try{const policy=makePolicy($("chain").value,$("contracts").value,$("topic").value,$("policy-kind").value);download("securechain-policy.json",policy);$("policy-result").textContent="Policy exported. Operator authorization and ABI verification still required.";}
+  try{const entries=[{topic:$("topic").value,kind:$("policy-kind").value}];for(const suffix of ["-2","-3"]){const topic=$("topic"+suffix)?.value.trim();if(topic)entries.push({topic,kind:$("policy-kind"+suffix).value});}const policy=makePolicy($("chain").value,$("contracts").value,entries);download("securechain-policy.json",policy);$("policy-result").textContent="Policy exported. Operator authorization and ABI verification still required.";}
   catch(err){$("policy-result").textContent=err.message;}
 });
 render();
