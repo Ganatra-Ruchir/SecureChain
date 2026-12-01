@@ -76,3 +76,25 @@ test("external evaluator abstains for inadequate coverage or support",()=>{
  for(const row of x.rows)row.labels.reentrancy=0;
  assert.equal(evaluateExternal(m,d,x).heads[2].status,"abstained");
 });
+
+test("aggregate coverage cannot conceal disproportionate positive-case abstention",()=>{
+ const d=fixture();d.provenance.kind="authorized_local";const model=trainSupervised(d),x=externalFixture();
+ const positive=x.rows.filter(r=>r.labels.access_control===1);
+ for(let i=0;i<15;i++)positive[i].features.bytecode_bytes=100000+i;
+ const report=evaluateExternal(model,d,x),head=report.heads[0];
+ assert.equal(report.version,2);assert.equal(report.coverage,.875);
+ assert.equal(head.classCoverage.positive,.75);assert.equal(head.classCoverage.negative,1);
+ assert.equal(head.abstainedSupport.positive,15);assert.equal(head.gates.overallCoverage,true);
+ assert.equal(head.gates.positiveCoverage,false);assert.equal(head.status,"candidate_gate_failed");
+ assert.equal(head.fullCohortRecall,head.metrics.tp/head.fullSupport.positive);
+ assert.ok(head.fullCohortRecall<head.metrics.recall);
+ assert.equal(report.externalFamilies,120);assert.equal(report.eligibleFamilies,105);
+ assert.equal(head.probabilityDiagnostics.rows,105);
+ assert.equal(head.probabilityDiagnostics.reliability.reduce((n,b)=>n+b.count,0),105);
+});
+test("empty positive class has explicit null coverage, never a passing head",()=>{
+ const d=fixture();d.provenance.kind="authorized_local";const model=trainSupervised(d),x=externalFixture();
+ for(const r of x.rows)r.labels.access_control=0;
+ const head=evaluateExternal(model,d,x).heads[0];
+ assert.equal(head.classCoverage.positive,null);assert.equal(head.status,"abstained");
+});
