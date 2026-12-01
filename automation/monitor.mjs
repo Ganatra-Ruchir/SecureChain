@@ -2,20 +2,23 @@ import {open} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 import {pathToFileURL} from "node:url";
 import {scanOnce} from "./checkpoint.mjs";
+import {FinalityPending} from "./finality.mjs";
 import {providerPair} from "./rpc.mjs";
 export async function runMonitor({policy,startHeight,checkpoint,primary,witness,cycles=1,intervalMs=15000},{scan=scanOnce,delay=sleep,onResult=()=>{},signal}={}){
   if(typeof checkpoint!=="string"||!checkpoint||!Number.isSafeInteger(cycles)||cycles<1||cycles>100||
      !Number.isSafeInteger(intervalMs)||intervalMs<1000||intervalMs>3600000)
     throw new Error("Invalid monitor configuration");
   const providers=providerPair(primary,witness);
-  let completed=0;
+  let completed=0,waiting=0;
   for(let i=0;i<cycles;i++){
     signal?.throwIfAborted();
-    const result=await scan(checkpoint,policy,startHeight,...providers);
-    completed++;onResult(result);
+    let result;
+    try{result=await scan(checkpoint,policy,startHeight,...providers);}
+    catch(e){if(!(e instanceof FinalityPending))throw e;waiting++;onResult({status:"waiting_for_finality",nextHeight:e.height});}
+    if(result){completed++;onResult({...result,status:"checkpoint_advanced"});}
     if(i+1<cycles)await delay(intervalMs,undefined,{signal});
   }
-  return {completed};
+  return {completed,waiting};
 }
 async function main(){
   const [path,...extra]=process.argv.slice(2);

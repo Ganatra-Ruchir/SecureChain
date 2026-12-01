@@ -69,6 +69,9 @@ function normalize(logs, policy, target) {
       blockNumber:target.number, blockHash:target.hash, topics, data, finalized:true};
   }).sort((a,b) => a.logIndex - b.logIndex);
 }
+export class FinalityPending extends Error {
+  constructor(height){super("Finality pending for requested block");this.name="FinalityPending";this.height=height;}
+}
 export async function verifyBlock(policy, height, primary, witness) {
   const s = scope(policy);
   if (!Number.isSafeInteger(height) || height < 0 || typeof primary !== "function" ||
@@ -78,9 +81,10 @@ export async function verifyBlock(policy, height, primary, witness) {
   if ((await pair("eth_chainId", [])).some(v => number(v) !== s.chainId))
     throw new Error("Chain ID mismatch");
   const tips = (await pair("eth_getBlockByNumber", ["finalized", false])).map(block);
-  if (tips.some(t => t.number < height) ||
-      (tips[0].number === tips[1].number && tips[0].hash !== tips[1].hash))
+  if (tips[0].number === tips[1].number && tips[0].hash !== tips[1].hash)
     throw new Error("Finality disagreement");
+  if (tips.every(t => t.number < height)) throw new FinalityPending(height);
+  if (tips.some(t => t.number < height)) throw new Error("Finality disagreement");
   const blocks = (await pair("eth_getBlockByNumber", [hex(height), false])).map(block);
   const target = blocks[0];
   if (blocks.some(t => t.number !== height || t.hash !== target.hash) ||

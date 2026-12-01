@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {verifyBlock} from "./finality.mjs";
+import {verifyBlock,FinalityPending} from "./finality.mjs";
 const contract="0x"+"a".repeat(40), topic="0x"+"b".repeat(64);
 const hash="0x"+"c".repeat(64), txHash="0x"+"d".repeat(64);
 const policy={chainId:1,contracts:[contract],events:[{topic,kind:"contract_paused"}]};
@@ -58,4 +58,9 @@ test("rejects invalid or empty chain policy before any RPC",async()=>{
   const a=provider();
   await assert.rejects(verifyBlock({...policy,contracts:[]},8,a.rpc,provider().rpc),/Invalid monitoring scope/);
   assert.equal(a.calls.length,0);
+});
+
+test("both finalized tips below target is no-work, disagreement is not",async()=>{
+  await assert.rejects(verifyBlock(policy,8,provider({tip:"0x7"}).rpc,provider({tip:"0x7"}).rpc),FinalityPending);
+  await assert.rejects(verifyBlock(policy,8,provider({tip:"0x7"}).rpc,provider({tip:"0x7",blockHash:txHash}).rpc),e=>!(e instanceof FinalityPending)&&/disagreement/.test(e.message));
 });

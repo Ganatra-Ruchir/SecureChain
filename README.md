@@ -23,7 +23,7 @@ node automation/monitor.mjs monitor.local.json
 
 Create monitor.local.json locally with checkpoint (trusted writable path), startHeight (integer), primary and witness (independent operator-approved public HTTPS RPC endpoints without credentials), cycles (1–100), intervalMs (1000–3600000), and policy containing chainId, contracts (authorized addresses), events (topic and kind). Supported kinds: ownership_changed, contract_paused, contract_upgraded. Validate event signatures against the authorized contract ABI. Do not commit configuration or evidence.
 
-The monitor scans one finalized block per cycle and stops on errors, including unavailable finality. Provider agreement is not consensus proof. Distinct hostnames are not proof of independent operators. Operator controls endpoint selection and network egress; never expose this transport as a public URL proxy.
+The monitor scans at most one finalized block per cycle. If both providers are below the next requested height, it waits without advancing state. Provider disagreement, checkpoint finality regression and other errors stop the run. Provider agreement is not consensus proof. Distinct hostnames are not proof of independent operators. Operator controls endpoint selection and network egress; never expose this transport as a public URL proxy.
 
 Open the evidence console using the instructions in [frontend/README.md](frontend/README.md). See [automation notes](automation/README.md) for recovery and provenance limits.
 

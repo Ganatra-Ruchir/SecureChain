@@ -58,3 +58,10 @@ test("corrupt checkpoint fails closed; existing lock blocks second writer",()=>f
   await writeFile(p+".lock","");
   await assert.rejects(scanOnce(p,policy,8,provider(),provider()),{code:"EEXIST"});
 }));
+
+test("regressed finality below the durable checkpoint is a hard stop",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8");
+  await assert.rejects(scanOnce(p,policy,8,provider({tip:7}),provider({tip:7})),/regressed/);
+  assert.equal(await readFile(p,"utf8"),before);
+}));
