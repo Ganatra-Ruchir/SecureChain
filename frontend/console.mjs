@@ -15,6 +15,13 @@ function render(){
   const summary=evidenceSummary(events,reviews);
   for(const k of ["total","review_required","investigating","resolved"])$(k).textContent=state?String(summary[k]):"—";
   const filtered=filterEvidence(events,{query:$("search").value,kind:$("kind").value,status:$("status").value,reviews});
+  const order=$("sort").value;
+  const rank={review_required:0,investigating:1,resolved:2};
+  filtered.sort((a,b)=>(order==="pending"?(rank[reviews.get(evidenceId(a))?.status??"review_required"]-rank[reviews.get(evidenceId(b))?.status??"review_required"]):0)||
+    (order==="oldest"?a.blockNumber-b.blockNumber||a.logIndex-b.logIndex:b.blockNumber-a.blockNumber||b.logIndex-a.logIndex));
+  $("review-progress").max=Math.max(1,summary.total);$("review-progress").value=summary.resolved;
+  $("review-percent").textContent=summary.total?Math.round(summary.resolved/summary.total*100)+"%":"—";
+  $("review-context").textContent=state?summary.resolved+" of "+summary.total+" evidence records resolved by operator.":"No checkpoint imported.";
   page=Math.min(page,Math.max(0,Math.ceil(filtered.length/pageSize)-1));
   $("rows").replaceChildren();
   if(!filtered.length){const row=document.createElement("tr");const td=cell(row,state?"No matching events":"Import a checkpoint to begin");td.colSpan=5;$("rows").append(row);}
@@ -23,7 +30,7 @@ function render(){
     cell(row,label(e.kind));cell(row,e.chainId+" / "+e.blockNumber);const addr=cell(row,e.contract.slice(0,10)+"…"+e.contract.slice(-6));addr.title=e.contract;
     const status=reviews.get(evidenceId(e))?.status??"review_required";const statusCell=cell(row,"");const badge=document.createElement("span");badge.className="review-status "+status;badge.textContent=label(status);statusCell.append(badge);
     const btn=document.createElement("button");btn.textContent="Review";btn.setAttribute("aria-label","Review "+e.kind+" at block "+e.blockNumber+", log "+e.logIndex);
-    btn.addEventListener("click",()=>showDetail(e));cell(row,"").append(btn);$("rows").append(row);
+    btn.dataset.evidenceId=evidenceId(e);btn.addEventListener("click",()=>showDetail(e));cell(row,"").append(btn);$("rows").append(row);
   }
   $("pageinfo").textContent=filtered.length?String(page*pageSize+1)+"–"+Math.min((page+1)*pageSize,filtered.length)+" of "+filtered.length:"0 events";
   $("prev").disabled=page===0;$("next").disabled=(page+1)*pageSize>=filtered.length;
@@ -135,7 +142,12 @@ $("transition").addEventListener("click",()=>{
     render();showDetail(selected);$("notice").textContent=sample?"SAMPLE WORKSPACE — synthetic review changed. Export disabled.":"Review status changed in this session. Export to retain the decision.";
   }catch(e){$("notice").textContent=e.message;}
 });
-for(const id of ["search","kind","status"])$(id).addEventListener(id==="search"?"input":"change",()=>{page=0;render();});
+$("close-detail").addEventListener("click",()=>{
+  const id=selected&&evidenceId(selected);selected=null;resetAssistant();$("detail").hidden=true;
+  const target=[...$("rows").querySelectorAll("button")].find(button=>button.dataset.evidenceId===id);
+  (target??$("search")).focus();
+});
+for(const id of ["search","kind","status","sort"])$(id).addEventListener(id==="search"?"input":"change",()=>{page=0;render();});
 $("prev").addEventListener("click",()=>{page--;render();});$("next").addEventListener("click",()=>{page++;render();});
 $("export").addEventListener("click",async()=>{
   if(!state||sample)return;

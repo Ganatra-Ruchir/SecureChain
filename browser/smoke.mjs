@@ -62,7 +62,11 @@ try{
   await page.locator("#note").fill("<img src=x onerror=alert(1)>");
   await page.locator("#transition").click();
   assert.equal(await page.locator("#resolved").innerText(),"1");
+  assert.equal(await page.locator("#review-percent").innerText(),"100%");
   assert.equal(await page.locator("#detail img").count(),0);
+  await page.locator("#close-detail").click();
+  assert.equal(await page.locator("#detail").isHidden(),true);
+  assert.equal(await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).evaluate(el=>el===document.activeElement),true);
   const review=page.waitForEvent("download");
   await page.locator("#export").click();const archive=await review;assert.equal(archive.suggestedFilename(),"securechain-review.json");
   const archiveBytes=await readFile(await archive.path());
@@ -98,6 +102,12 @@ try{
   await page.waitForFunction(()=>document.getElementById("total").textContent==="2");
   assert.equal(await page.locator("#resolved").innerText(),"1");
   assert.match(await page.locator("#notice").innerText(),/history retained/);
+  assert.equal(await page.locator("#review-percent").innerText(),"50%");
+  assert.match(await page.locator("#rows tr").first().innerText(),/1 \/ 9/);
+  await page.locator("#sort").selectOption("oldest");
+  assert.match(await page.locator("#rows tr").first().innerText(),/1 \/ 8/);
+  await page.locator("#sort").selectOption("pending");
+  assert.match(await page.locator("#rows tr").first().innerText(),/1 \/ 9/);
   await importFile(checkpoint);
   await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("compatible evidence extension"));
   assert.equal(await page.locator("#resolved").innerText(),"1");

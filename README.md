@@ -9,11 +9,11 @@ Defensive, read-only EVM contract event monitoring and evidence review. Developm
 - Atomic checkpoint and evidence persistence, exclusive writer lock, fail-closed recovery.
 - Operator-configured HTTPS JSON-RPC transport with read-only method allowlist, bounded responses, no redirects, and request deadlines.
 - Bounded serial monitoring cycles; deterministic evidence summaries (not AI).
-- Responsive local evidence console: checkpoint schema/checksum validation, search, filters, pagination, review transitions, checksum-bound decision history export and restore, and single-event policy export.
+- Responsive local evidence console: checkpoint schema/checksum validation, search, filters, pagination, review transitions, checksum-bound decision history export and restore, and multi-event policy export, chronological sorting and review completion tracking.
 - Locally trained isolation forest for checkpoint-window anomaly analysis, with chronological calibration, evidence comparisons and abstention. See [ML methodology and data research](ml/README.md).
 - Offline supervised numeric research trainer with family-disjoint chronological holdout, per-label quality gates and model manifests. No externally trained weights bundled. See [dataset schema](ml/dataset-schema.md).
 - Optional local LLM-assisted review ordering with model digest checks, curated guidance, report import and explicit deterministic fallback. Requires a separately installed local model; live inference is not verified. See [local assistant](ml/local-assistant.md).
-- Node regression tests and Chromium smoke workflow. Browser toolchain pinned to Playwright 1.65.0; CI generates a test-toolchain CycloneDX SBOM and checks a SHA-256 manifest. These are not a signed artifact attestation or a complete legacy-stack inventory.
+- Node regression tests and Chromium smoke workflow. Browser toolchain pinned to Playwright 1.65.0; CI generates a test-toolchain CycloneDX SBOM and checks a SHA-256 manifest in a separate transfer-verification CI job. These are not a signed artifact attestation or a complete legacy-stack inventory.
 
 ## Start
 
@@ -38,7 +38,7 @@ No signing, private keys, transaction submission, automatic remediation, or paid
 
 ## Remaining work
 
-Live-chain validation, authenticated multi-user incident management, full multi-event policy editor, static/invariant contract checks, complete supply-chain inventory and independently verified release artifacts, broader accessibility and security testing, supervised public-data evaluation and evidence-grounded generative AI integration. A passing regression suite is not a security audit.
+Live-chain validation, authenticated multi-user incident management, contract-specific analysis beyond the local ABI gate and synthetic invariant fixture, complete supply-chain inventory and signed release provenance, broader accessibility and security testing, actual independent supervised public-data evaluation and evidence-grounded generative AI integration. A passing regression suite is not a security audit.
 
 ## License
 
@@ -47,3 +47,5 @@ MIT.
 ## Measured neural-network research benchmark
 
 An offline, two-hidden-layer neural network was trained on the historical Farrugia Ethereum account dataset and compared with a logistic baseline on the same duplicate-aware held-out partition. See [method and limitations](ml/real-benchmark.md) and [actual aggregate results](ml/real-benchmark-results.json). This is a retrospective account-tag benchmark, not a contract-vulnerability detector or live fraud classifier. No source data or trained weights are redistributed, and model deployment requires license and independent temporal-validation review.
+
+See [local contract checks](contract-checks/README.md) for compiled ABI policy checking and executable synthetic invariants. See [external validation protocol](ml/dataset-schema.md) for frozen-model evaluation, temporal leakage controls and abstention; no independent real-world result is claimed.

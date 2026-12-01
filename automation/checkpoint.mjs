@@ -2,6 +2,7 @@ import {open, rename, unlink} from "node:fs/promises";
 import {dirname} from "node:path";
 import {createHash, randomUUID} from "node:crypto";
 import {verifyBlock,FinalityPending} from "./finality.mjs";
+import {inspectCheckpoint} from "../frontend/evidence.mjs";
 const MAX_BYTES=32*1024*1024, MAX_EVENTS=50000;
 const hash=/^0x[0-9a-f]{64}$/;
 const digest=v=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
@@ -35,17 +36,18 @@ async function save(path,state){
     try{await dir.sync();}finally{await dir.close();}
   }finally{await unlink(tmp).catch(e=>{if(e.code!=="ENOENT")throw e;});}
 }
-function validate(state,fp,startHeight,policy){
+async function validate(state,fp,startHeight,policy){
   if(state?.version!==1||state.scope!==fp||!Number.isSafeInteger(state.height)||
      state.height<startHeight||!hash.test(state.blockHash)||!Array.isArray(state.events)||
      state.events.length>MAX_EVENTS||state.integrity!==digest([state.scope,state.height,state.blockHash,state.events]))
     throw new Error("Invalid checkpoint or changed authorization policy");
-  const ids=new Set();
+  await inspectCheckpoint(state);
+  const ids=new Set(), topics=new Map(policy.events.map(e=>[e.topic.toLowerCase(),e.kind]));
   for(const e of state.events){
     if(!e||e.chainId!==policy.chainId||!hash.test(e.txHash)||!hash.test(e.blockHash)||
        !Number.isSafeInteger(e.logIndex)||e.logIndex<0||!Number.isSafeInteger(e.blockNumber)||
        e.blockNumber<startHeight||e.blockNumber>state.height||e.finalized!==true||
-       !policy.contracts.some(c=>c.toLowerCase()===e.contract)||ids.has(id(e)))
+       !policy.contracts.some(c=>c.toLowerCase()===e.contract)||topics.get(e.topics[0])!==e.kind||ids.has(id(e)))
       throw new Error("Invalid checkpoint evidence");
     ids.add(id(e));
   }
@@ -62,7 +64,7 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
     const prior=await load(path);
     let ids=new Set(),height=startHeight;
     if(prior!==null){
-      ids=validate(prior,fp,startHeight,policy);
+      ids=await validate(prior,fp,startHeight,policy);
       let last;
       try{last=await verifyBlock(policy,prior.height,primary,witness);}
       catch(e){if(e instanceof FinalityPending)throw Error("Finality regressed below persisted checkpoint; manual review required");throw e;}
@@ -78,6 +80,7 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
     if(events.length>MAX_EVENTS)throw new Error("Checkpoint capacity reached");
     const state={version:1,scope:fp,height,blockHash:next.blockHash,events};
     state.integrity=digest([fp,height,state.blockHash,events]);
+    await validate(state,fp,startHeight,policy);
     await save(path,state);
     return {height,blockHash:state.blockHash,newEvents:next.events.length,totalEvents:events.length,
       source:next.source};

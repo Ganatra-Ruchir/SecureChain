@@ -1,4 +1,5 @@
 import {test} from "node:test";
+import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
 import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -72,4 +73,34 @@ test("both providers agreeing on a disconnected successor cannot advance state",
   await assert.rejects(scanOnce(p,policy,8,provider({wrongParent:true}),provider({wrongParent:true})),/parent hash disagreement/);
   assert.equal(await readFile(p,"utf8"),before);
   assert.equal((await scanOnce(p,policy,8,provider(),provider())).height,9);
+}));
+
+test("historical evidence with a recomputed digest still requires authorization and consistency",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  await scanOnce(p,policy,8,provider(),provider());
+  const valid=JSON.parse(await readFile(p,"utf8"));
+  for(const mutate of [
+    s=>{s.events[0].kind="contract_upgraded";},
+    s=>{s.events[0].topics=[hash(99)];},
+    s=>{s.events[0].data="not hex";},
+    s=>{s.events[0].txHash=s.events[1].txHash;s.events[0].logIndex=1;}
+  ]){
+    const bad=structuredClone(valid);mutate(bad);
+    bad.integrity=createHash("sha256").update(JSON.stringify([bad.scope,bad.height,bad.blockHash,bad.events])).digest("hex");
+    const before=JSON.stringify(bad);await writeFile(p,before);
+    let calls=0;const rpc=async()=>{calls++;throw Error("unexpected RPC");};
+    await assert.rejects(scanOnce(p,policy,8,rpc,provider()),/evidence/i);
+    assert.equal(calls,0);assert.equal(await readFile(p,"utf8"),before);
+  }
+}));
+test("a repeated transaction in a different block with a different log index fails before persistence",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8");
+  const conflicting=()=>{const base=provider();return async(method,params)=>{
+    const result=await base(method,params);
+    if(method==="eth_getLogs"&&params[0].blockHash===hash(9))return result.map(log=>({...log,transactionHash:hash(8),logIndex:"0x1"}));
+    return result;
+  };};
+  await assert.rejects(scanOnce(p,policy,8,conflicting(),conflicting()),/Contradictory checkpoint evidence/);
+  assert.equal(await readFile(p,"utf8"),before);
 }));
