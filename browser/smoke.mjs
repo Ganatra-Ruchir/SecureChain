@@ -45,7 +45,17 @@ try{
   assert.equal(await page.locator("#resolved").innerText(),"1");
   assert.equal(await page.locator("#detail img").count(),0);
   const review=page.waitForEvent("download");
-  await page.locator("#export").click();assert.equal((await review).suggestedFilename(),"securechain-review.json");
+  await page.locator("#export").click();const archive=await review;assert.equal(archive.suggestedFilename(),"securechain-review.json");
+  const archiveBytes=await readFile(await archive.path());
+  await page.reload();
+  await importFile(checkpoint);
+  await page.waitForFunction(()=>document.getElementById("total").textContent==="1");
+  await page.locator("#restore").setInputFiles({name:"review.json",mimeType:"application/json",buffer:archiveBytes});
+  await page.waitForFunction(()=>document.getElementById("resolved").textContent==="1");
+  await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).click();
+  assert.equal(await page.locator("#history li").count(),2);
+  assert.equal(await page.locator("#history img").count(),0);
+  assert.match(await page.locator("#history").innerText(),/<img src=x onerror=alert\(1\)>/);
   await importFile({...checkpoint,integrity:"bad"});
   await page.waitForFunction(()=>document.getElementById("notice").textContent.includes("Import rejected"));
   assert.equal(await page.locator("#total").innerText(),"1");

@@ -52,3 +52,49 @@ export function makePolicy(chainId,contracts,topic,kind){
     throw Error("Enter a positive chain ID, valid contract addresses and a 32-byte event topic");
   return {chainId:n,contracts:list,events:[{topic,kind}]};
 }
+
+const MAX_HISTORY=10000;
+const timestamp=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+export function replayHistory(state,history){
+  if(!Array.isArray(history)||history.length>MAX_HISTORY)throw Error("Invalid review history size");
+  const allowed=new Set(state.events.map(evidenceId)),reviews=new Map();
+  for(let i=0;i<history.length;i++){
+    const row=history[i];
+    if(!row||row.sequence!==i+1||!allowed.has(row.id)||!timestamp(row.reviewedAt)||
+       row.from!==(reviews.get(row.id)?.status??"review_required"))
+      throw Error("Invalid review history sequence or evidence binding");
+    const change=reviewTransition(row.from,row.to,row.note);
+    if(change.note!==row.note)throw Error("Noncanonical review note");
+    reviews.set(row.id,{...change,reviewedAt:row.reviewedAt});
+  }
+  return reviews;
+}
+export function appendReview(state,history,id,to,note,reviewedAt=new Date().toISOString()){
+  const reviews=replayHistory(state,history);
+  const from=reviews.get(id)?.status??"review_required";
+  const change=reviewTransition(from,to,note);
+  const next=[...history,{sequence:history.length+1,id,from,to:change.status,note:change.note,reviewedAt}];
+  replayHistory(state,next);
+  return next;
+}
+async function checksum(value){
+  const bytes=new TextEncoder().encode(JSON.stringify(value));
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
+}
+export async function exportReview(state,history){
+  const reviews=replayHistory(state,history);
+  const payload={version:2,source:"local_operator_review_not_ai",checkpointIntegrity:state.integrity,
+    checkpointHeight:state.height,scope:state.scope,history};
+  return {...payload,summary:evidenceSummary(state.events,reviews),integrity:await checksum(payload)};
+}
+export async function restoreReview(state,record){
+  if(record?.version!==2||record.source!=="local_operator_review_not_ai"||
+     record.checkpointIntegrity!==state.integrity||record.checkpointHeight!==state.height||record.scope!==state.scope)
+    throw Error("Review archive belongs to a different checkpoint or format");
+  const reviews=replayHistory(state,record.history);
+  const payload={version:2,source:record.source,checkpointIntegrity:record.checkpointIntegrity,
+    checkpointHeight:record.checkpointHeight,scope:record.scope,history:record.history};
+  if(record.integrity!==await checksum(payload))throw Error("Review archive checksum mismatch");
+  if(JSON.stringify(record.summary)!==JSON.stringify(evidenceSummary(state.events,reviews)))throw Error("Review archive summary mismatch");
+  return {history:record.history,reviews};
+}
