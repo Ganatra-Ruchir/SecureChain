@@ -7,3 +7,16 @@
 .ml-panel .section-head{align-items:flex-start}.ml-panel #train{background:#344eac;border-color:#344eac;color:white}.ml-panel #train:hover:not(:disabled){background:#263d90}.ml-notice{margin:14px 0;padding:12px;background:#edf1fa;border:1px solid #d4def1;border-radius:8px;font-size:13px}.ml-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}.ml-stats>div{background:#f5f7fc;padding:14px;border:1px solid #dce2ec;border-radius:10px}.ml-stats span{font-size:12px;color:#526078}.ml-stats strong{display:block;font-size:28px;font-variant-numeric:tabular-nums}#ml-range{font-size:12px;margin-bottom:12px}@media(max-width:540px){.ml-stats{grid-template-columns:1fr}nav{flex-wrap:wrap}}
 
 .assistant-box{border:1px solid #d1daec;background:white;padding:15px;border-radius:10px;margin-top:18px}.assistant-box h3{font-size:16px}.assistant-box p,.assistant-box li{font-size:12px;overflow-wrap:anywhere}.assistant-box li{margin:7px 0}.assistant-box ol{padding-left:20px}.assistant-box a{text-decoration:underline}
+
+/* Compact operator workspace and keyboard-friendly investigation controls. */
+.investigation-toolbar{display:grid;grid-template-columns:minmax(0,1fr) minmax(160px,240px);gap:18px;align-items:center;margin:16px 0;padding:14px 16px;background:#f5f7fc;border:1px solid var(--line);border-radius:10px}
+.investigation-toolbar label[for]{display:flex;justify-content:space-between;align-items:center;font-size:13px}
+.investigation-toolbar progress{width:100%;height:9px;accent-color:#347c68;display:block;margin:8px 0}
+.investigation-toolbar .caption{margin:0;font-weight:400}
+#close-detail{background:white;color:var(--ink);border-color:#c5cede}
+#close-detail:hover{background:#e7ecf9}
+#policy-form details{margin:12px 0;padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+#policy-form summary{cursor:pointer;font-weight:650}
+#policy-form summary:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+@media(min-width:851px){.intro{min-height:260px;padding:clamp(22px,3vw,40px)}h1{font-size:clamp(36px,4vw,58px)}.architecture svg{max-height:180px}}
+@media(max-width:540px){.investigation-toolbar{grid-template-columns:1fr;gap:10px}button,input,select{min-height:44px}.pager button{flex:1}.pager span{flex-basis:100%}}
