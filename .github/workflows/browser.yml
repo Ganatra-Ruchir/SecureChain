@@ -8,6 +8,8 @@ jobs:
   chromium:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      bundle_sha256: ${{ steps.bundle.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -23,3 +25,32 @@ jobs:
       - run: |
           sha256sum frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs frontend/assistant-report.mjs frontend/review-knowledge.mjs browser/browser-sbom.json > console.sha256
           sha256sum --check console.sha256
+      - name: Package tested console and dependency inventory
+        id: bundle
+        run: |
+          tar -czf console-evidence.tar.gz console.sha256 frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs frontend/assistant-report.mjs frontend/review-knowledge.mjs browser/browser-sbom.json browser/package-lock.json
+          printf 'sha256=%s\n' "$(sha256sum console-evidence.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: console-evidence
+          path: console-evidence.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+  verify-artifact:
+    needs: chromium
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: console-evidence
+          path: verified
+      - name: Verify bundle and file checksums after transfer
+        working-directory: verified
+        env:
+          EXPECTED_SHA: ${{ needs.chromium.outputs.bundle_sha256 }}
+        run: |
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  console-evidence.tar.gz\n' "$EXPECTED_SHA" | sha256sum --check --strict
+          tar -xzf console-evidence.tar.gz
+          sha256sum --check --strict console.sha256
