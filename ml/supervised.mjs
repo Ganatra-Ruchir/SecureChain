@@ -121,3 +121,50 @@ export function researchPredict(model,features){
       label:h.label,status:"research_score",score:sigmoid(dot(h.weights,[1,...z])),threshold:h.threshold,
       contributions:FEATURES.map((name,i)=>({name,logitContribution:z[i]*h.weights[i+1]}))})};
 }
+
+// Independent candidate evaluation. All original rows (including discarded
+// families and internal holdout) are excluded from the external cohort.
+export function evaluateExternal(model,development,external){
+  const m=inspectModel(model);
+  const original=rows(development),future=rows(external);
+  if(development.provenance.kind==="synthetic"||external.provenance.kind==="synthetic")
+    throw Error("External validation requires nonsynthetic authorized datasets");
+  if(m.datasetSha256!==digest(development)||m.integrity!==trainSupervised(development).integrity)
+    throw Error("Model does not reproduce from supplied development dataset");
+  if(external.provenance.originalSha256===development.provenance.originalSha256||
+     external.provenance.source.trim().toLowerCase()===development.provenance.source.trim().toLowerCase())
+    throw Error("External candidate requires a different source and original digest");
+  const ids=new Set(original.map(r=>r.id)),families=new Set(original.map(r=>r.family)),
+    vectors=new Set(original.map(r=>JSON.stringify(r.x)));
+  const end=original.reduce((last,r)=>r.time>last?r.time:last,"");
+  if(future.some(r=>r.time<=end))throw Error("External observations must follow all development observations");
+  if(future.some(r=>ids.has(r.id)||families.has(r.family)||vectors.has(JSON.stringify(r.x))))
+    throw Error("External candidate overlaps development identifiers, families or numeric vectors");
+  const s=m.scaler;
+  const eligible=future.filter(r=>r.x.every((v,i)=>v>=s.min[i]&&v<=s.max[i]));
+  const coverage=eligible.length/future.length;
+  const heads=m.heads.map((h,i)=>{
+    const fullSupport={positive:future.reduce((n,r)=>n+r.y[i],0),negative:future.reduce((n,r)=>n+1-r.y[i],0)};
+    const eligibleSupport={positive:eligible.reduce((n,r)=>n+r.y[i],0),negative:eligible.reduce((n,r)=>n+1-r.y[i],0)};
+    const base={label:h.label,fullSupport,eligibleSupport,coverage};
+    if(h.status!=="holdout_passed"||!support(eligible,i))
+      return {...base,status:"abstained",reason:"Internal head unavailable or insufficient external support"};
+    const y=eligible.map(r=>r.y[i]),p=eligible.map(r=>score(r,s,h.weights));
+    const split=chronologicalSplit(original);
+    const prior=split.train.reduce((n,r)=>n+r.y[i],0)/split.train.length;
+    const baselineBrier=y.reduce((n,v)=>n+(prior-v)**2,0)/y.length;
+    const measured=metrics(y,p,h.threshold);
+    const falsePositiveRate=measured.fp/(measured.fp+measured.tn);
+    const passes=coverage>=.8&&measured.precision>=.65&&measured.recall>=.5&&
+      measured.averagePrecision>=measured.prevalence+.1&&measured.brier<baselineBrier;
+    return {...base,status:passes?"candidate_gate_passed":"candidate_gate_failed",threshold:h.threshold,
+      metrics:measured,falsePositiveRate,baselineBrier};
+  });
+  const payload={version:1,method:"frozen_model_external_candidate_evaluation",
+    modelIntegrity:model.integrity,developmentDigest:m.datasetSha256,externalDigest:digest(external),
+    developmentEnd:end,externalStart:future.reduce((min,r)=>r.time<min?r.time:min,"9999-12-31"),
+    totalRows:future.length,eligibleRows:eligible.length,abstainedRows:future.length-eligible.length,
+    coverage,heads,provenance:external.provenance,
+    limitation:"Source independence, family assignments, dates, labels and licensing require independent verification; a passing numeric gate is not certification."};
+  return {...payload,integrity:digest(payload)};
+}
