@@ -65,3 +65,11 @@ test("regressed finality below the durable checkpoint is a hard stop",()=>fixtur
   await assert.rejects(scanOnce(p,policy,8,provider({tip:7}),provider({tip:7})),/regressed/);
   assert.equal(await readFile(p,"utf8"),before);
 }));
+
+test("both providers agreeing on a disconnected successor cannot advance state",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8");
+  await assert.rejects(scanOnce(p,policy,8,provider({wrongParent:true}),provider({wrongParent:true})),/parent hash disagreement/);
+  assert.equal(await readFile(p,"utf8"),before);
+  assert.equal((await scanOnce(p,policy,8,provider(),provider())).height,9);
+}));
