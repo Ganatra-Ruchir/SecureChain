@@ -10,6 +10,7 @@ Defensive, read-only EVM contract event monitoring and evidence review. Developm
 - Operator-configured HTTPS JSON-RPC transport with read-only method allowlist, bounded responses, no redirects, and request deadlines.
 - Bounded serial monitoring cycles; deterministic evidence summaries (not AI).
 - Responsive local evidence console: checkpoint schema/checksum validation, search, filters, pagination, review transitions, checksum-bound decision history export and restore, and single-event policy export.
+- Locally trained isolation forest for checkpoint-window anomaly analysis, with chronological calibration, evidence comparisons and abstention. See [ML methodology and data research](ml/README.md).
 - Node regression tests and Chromium smoke workflow. Browser toolchain pinned to Playwright 1.65.0; CI generates a test-toolchain CycloneDX SBOM and checks a SHA-256 manifest. These are not a signed artifact attestation or a complete legacy-stack inventory.
 
 ## Start
@@ -35,7 +36,7 @@ No signing, private keys, transaction submission, automatic remediation, or paid
 
 ## Remaining work
 
-Live-chain validation, authenticated multi-user incident management, full multi-event policy editor, static/invariant contract checks, complete supply-chain inventory and independently verified release artifacts, broader accessibility and security testing, evidence-grounded AI integration. A passing regression suite is not a security audit.
+Live-chain validation, authenticated multi-user incident management, full multi-event policy editor, static/invariant contract checks, complete supply-chain inventory and independently verified release artifacts, broader accessibility and security testing, supervised public-data evaluation and evidence-grounded generative AI integration. A passing regression suite is not a security audit.
 
 ## License
 

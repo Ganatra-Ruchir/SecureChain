@@ -3,7 +3,7 @@ import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"]]);
+const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"]]);
 const mime={html:"text/html; charset=utf-8",mjs:"text/javascript; charset=utf-8",css:"text/css; charset=utf-8"};
 const server=createServer(async(req,res)=>{
   const file=assets.get(req.url);
@@ -33,6 +33,7 @@ try{
   assert.equal(await page.locator("#export").isDisabled(),true);
   assert.equal(await page.locator("#restore").isDisabled(),true);
   assert.equal(await page.locator("#ownership-count").innerText(),"4");
+  assert.equal(await page.locator("#train").isDisabled(),true);
   const hash="0x"+"a".repeat(64),contract="0x"+"b".repeat(40);
   const event={chainId:1,contract,txHash:hash,logIndex:0,kind:"contract_paused",blockNumber:8,blockHash:hash,topics:[hash],data:"0x",finalized:true};
   const checkpoint={version:1,scope:"a".repeat(64),height:8,blockHash:hash,events:[event]};
@@ -40,6 +41,8 @@ try{
   const importFile=async value=>page.locator("#file").setInputFiles({name:"checkpoint.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(value))});
   await importFile(checkpoint);
   await page.waitForFunction(()=>document.getElementById("total").textContent==="1");
+  await page.locator("#train").click();
+  assert.match(await page.locator("#ml-status").innerText(),/Model abstained/);
   await page.locator("#kind").selectOption("contract_upgraded");
   assert.match(await page.locator("#rows").innerText(),/No matching events/);
   await page.locator("#kind").selectOption("all");
@@ -68,6 +71,16 @@ try{
   await page.locator("#chain").fill("1");await page.locator("#contracts").fill(contract);await page.locator("#topic").fill(hash);
   const policy=page.waitForEvent("download");await page.getByRole("button",{name:"Export policy JSON"}).click();
   assert.equal((await policy).suggestedFilename(),"securechain-policy.json");
+  const events=[];
+  for(let i=0;i<48;i++)for(let j=0;j<(i===47?100:1+i%5);j++)events.push({...event,txHash:"0x"+(i*100+j).toString(16).padStart(64,"0"),blockNumber:i*16+j%16,blockHash:"0x"+(i*16+j%16).toString(16).padStart(64,"0"),kind:["ownership_changed","contract_paused","contract_upgraded"][j%3],logIndex:j});
+  const lastHeight=767,lastHash="0x"+lastHeight.toString(16).padStart(64,"0");
+  const history={version:1,scope:"a".repeat(64),height:lastHeight,blockHash:lastHash,events};
+  history.integrity=createHash("sha256").update(JSON.stringify([history.scope,lastHeight,lastHash,events])).digest("hex");
+  await importFile(history);
+  await page.waitForFunction(()=>Number(document.getElementById("total").textContent)>100);
+  await page.locator("#train").click();
+  assert.match(await page.locator("#ml-status").innerText(),/Locally trained isolation forest/);
+  assert.equal(await page.locator("#ml-features tr").count(),6);
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"desktop page overflows");
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

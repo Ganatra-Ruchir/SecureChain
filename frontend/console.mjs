@@ -1,3 +1,4 @@
+import {learnAnomaly} from "./anomaly.mjs";
 import {inspectCheckpoint,evidenceId,evidenceSummary,filterEvidence,makePolicy,appendReview,replayHistory,exportReview,restoreReview} from "./evidence.mjs";
 const $=id=>document.getElementById(id),reviews=new Map(),pageSize=25;
 let state=null,page=0,selected=null,history=[],revision=0,sample=false;
@@ -24,7 +25,7 @@ function render(){
   }
   $("pageinfo").textContent=filtered.length?String(page*pageSize+1)+"–"+Math.min((page+1)*pageSize,filtered.length)+" of "+filtered.length:"0 events";
   $("prev").disabled=page===0;$("next").disabled=(page+1)*pageSize>=filtered.length;
-  $("export").disabled=!state||sample;$("restore").disabled=!state||sample;
+  $("export").disabled=!state||sample;$("restore").disabled=!state||sample;$("train").disabled=!state||sample;
   const totals={ownership_changed:0,contract_paused:0,contract_upgraded:0};
   for(const e of events)totals[e.kind]++;
   for(const [key,id] of [["ownership_changed","ownership"],["contract_paused","paused"],["contract_upgraded","upgrade"]]){
@@ -44,6 +45,26 @@ function showDetail(e){
   $("transition").textContent=current?.status==="investigating"?"Resolve review":current?.status==="resolved"?"Reopen investigation":"Investigate";
   $("note").focus();
 }
+function resetLearning(){
+  $("ml-results").hidden=true;$("ml-features").replaceChildren();
+  $("ml-status").textContent=sample?"Sample workspace — learning disabled. Import real monitoring history.":"Ready to learn from imported history. Checkpoint provenance is not independently authenticated here.";
+}
+$("train").addEventListener("click",()=>{
+  if(!state||sample)return;
+  $("ml-results").hidden=true;
+  try{
+    const result=learnAnomaly(state);
+    if(result.status==="abstained"){$("ml-status").textContent="Model abstained: "+result.reason;return;}
+    $("ml-status").textContent="Locally trained isolation forest. "+result.interpretation;
+    $("ml-score").textContent=result.anomalyScore.toFixed(3);
+    $("ml-tail").textContent=(result.empiricalTailFraction*100).toFixed(1)+"%";
+    $("ml-count").textContent=result.trainingWindows+" / "+result.calibrationWindows;
+    $("ml-range").textContent="Train blocks "+result.trainingRange.join("–")+" · Calibration "+result.calibrationRange.join("–")+" · Target "+result.targetRange.join("–");
+    $("ml-features").replaceChildren();
+    for(const v of result.comparisons){const row=document.createElement("tr");cell(row,v.name);cell(row,v.observed);cell(row,v.trainingMedian);cell(row,v.trainingMin+"–"+v.trainingMax);$("ml-features").append(row);}
+    $("ml-results").hidden=false;
+  }catch(e){$("ml-status").textContent="Model unavailable: "+e.message;}
+});
 let generation=0;
 $("choose-file").addEventListener("click",()=>$("file").click());
 $("demo").addEventListener("click",async()=>{
@@ -59,7 +80,7 @@ $("demo").addEventListener("click",async()=>{
     demo.integrity=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
     const checked=await inspectCheckpoint(demo);
     if(token!==generation)return;
-    state=checked;sample=true;history=[];reviews.clear();revision++;page=0;selected=null;$("detail").hidden=true;
+    state=checked;sample=true;resetLearning();history=[];reviews.clear();revision++;page=0;selected=null;$("detail").hidden=true;
     $("checkpoint").textContent="Sample block 1008";
     $("notice").textContent="SAMPLE WORKSPACE — synthetic records, not real blockchain events. Review export and restore disabled.";
     render();
@@ -72,7 +93,7 @@ $("file").addEventListener("change",async()=>{
     if(file.size>32*1024*1024)throw Error("Checkpoint exceeds 32 MiB");
     const imported=await inspectCheckpoint(JSON.parse(await file.text()));
     if(token!==generation)return;
-    state=imported;sample=false;reviews.clear();history=[];revision++;page=0;selected=null;$("detail").hidden=true;
+    state=imported;sample=false;resetLearning();reviews.clear();history=[];revision++;page=0;selected=null;$("detail").hidden=true;
     $("checkpoint").textContent="Checkpoint block "+state.height;
     $("notice").textContent="Checkpoint schema and checksum verified locally. Provider provenance is not independently verified by this console.";
     render();
