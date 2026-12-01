@@ -1,0 +1,10 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {evaluate} from "./policy.mjs";
+const contract="0x"+"a".repeat(40);
+const event={chainId:1,contract,txHash:"0x"+"b".repeat(64),logIndex:0,kind:"ownership_changed",finalized:true};
+test("valid event requires review, not confirmed incident",()=>assert.equal(evaluate([event],[contract]).findings[0].status,"review_required"));
+test("duplicates are scoped to chain and log",()=>{const r=evaluate([event,event,{...event,chainId:2},{...event,logIndex:1}],[contract]);assert.equal(r.findings.length,3);assert.equal(r.duplicates,1)});
+test("ignores unfinalized and unauthorized events",()=>assert.equal(evaluate([{...event,finalized:false},{...event,contract:"0x"+"c".repeat(40)}],[contract]).ignored,2));
+test("rejects malformed data",()=>assert.equal(evaluate([null,{...event,logIndex:-1},{...event,finalized:"true"}],[contract]).rejected,3));
+test("rejects invalid allowlist and oversized batch",()=>{assert.throws(()=>evaluate([],["invalid"]));assert.throws(()=>evaluate(Array(10001),[contract]))});
