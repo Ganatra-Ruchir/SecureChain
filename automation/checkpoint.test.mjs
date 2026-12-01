@@ -8,12 +8,12 @@ const contract="0x"+"a".repeat(40),topic="0x"+"b".repeat(64);
 const policy={chainId:1,contracts:[contract],events:[{topic,kind:"contract_paused"}]};
 const hash=n=>"0x"+n.toString(16).padStart(64,"0");
 const hex=n=>"0x"+n.toString(16);
-function provider({tip=10,changed=false,repeat=false}={}){
+function provider({tip=10,changed=false,repeat=false,wrongParent=false}={}){
   return async(method,params)=>{
     if(method==="eth_chainId")return "0x1";
     if(method==="eth_getBlockByNumber"){
       const height=params[0]==="finalized"?tip:Number(params[0]);
-      return {number:hex(height),hash:hash(height+(changed&&height===8?100:0))};
+      return {number:hex(height),hash:hash(height+(changed&&height===8?100:0)),parentHash:hash(wrongParent&&height===9?99:Math.max(0,height-1))};
     }
     if(method==="eth_getLogs"){
       const h=Number(BigInt(params[0].blockHash));
