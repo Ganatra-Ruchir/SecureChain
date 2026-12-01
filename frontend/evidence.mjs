@@ -8,7 +8,8 @@ export async function inspectCheckpoint(state){
      !Number.isSafeInteger(state.height)||state.height<0||!hash.test(state.blockHash)||
      !Array.isArray(state.events)||state.events.length>50000||typeof state.integrity!=="string")
     throw Error("Unsupported checkpoint format");
-  const ids=new Set();
+  const ids=new Set(), positions=new Set(), blockHashes=new Map([[state.height,state.blockHash]]), blockHeights=new Map([[state.blockHash,state.height]]), transactions=new Map();
+  let chain=null;
   for(const e of state.events){
     if(!e||!Number.isSafeInteger(e.chainId)||e.chainId<1||!address.test(e.contract)||
        !hash.test(e.txHash)||!hash.test(e.blockHash)||!Number.isSafeInteger(e.logIndex)||e.logIndex<0||
@@ -17,6 +18,14 @@ export async function inspectCheckpoint(state){
        !Array.isArray(e.topics)||e.topics.length<1||e.topics.length>4||!e.topics.every(t=>typeof t==="string"&&hash.test(t))||
        typeof e.data!=="string"||!/^0x(?:[a-f0-9]{2}){0,4096}$/.test(e.data)||
        ids.has(evidenceId(e)))throw Error("Malformed or duplicate evidence");
+    const position=e.blockNumber+":"+e.logIndex;
+    if((chain!==null&&chain!==e.chainId)||positions.has(position)||
+       (blockHashes.has(e.blockNumber)&&blockHashes.get(e.blockNumber)!==e.blockHash)||
+       (blockHeights.has(e.blockHash)&&blockHeights.get(e.blockHash)!==e.blockNumber)||
+       (transactions.has(e.txHash)&&transactions.get(e.txHash)!==e.blockNumber))
+      throw Error("Contradictory checkpoint evidence");
+    chain=e.chainId;positions.add(position);blockHashes.set(e.blockNumber,e.blockHash);
+    blockHeights.set(e.blockHash,e.blockNumber);transactions.set(e.txHash,e.blockNumber);
     ids.add(evidenceId(e));
   }
   const bytes=new TextEncoder().encode(JSON.stringify([state.scope,state.height,state.blockHash,state.events]));
