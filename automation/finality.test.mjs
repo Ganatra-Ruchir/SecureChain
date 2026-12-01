@@ -64,3 +64,10 @@ test("both finalized tips below target is no-work, disagreement is not",async()=
   await assert.rejects(verifyBlock(policy,8,provider({tip:"0x7"}).rpc,provider({tip:"0x7"}).rpc),FinalityPending);
   await assert.rejects(verifyBlock(policy,8,provider({tip:"0x7"}).rpc,provider({tip:"0x7",blockHash:txHash}).rpc),e=>!(e instanceof FinalityPending)&&/disagreement/.test(e.message));
 });
+
+test("rejects divergent parent hashes even when the block hash agrees",async()=>{
+  await assert.rejects(verifyBlock(policy,8,provider().rpc,provider({parentHash:hash}).rpc),/disagreement/);
+  await assert.rejects(verifyBlock(policy,8,provider({parentHash:null}).rpc,provider({parentHash:null}).rpc),/Invalid RPC value/);
+  const result=await verifyBlock(policy,8,provider().rpc,provider().rpc);
+  assert.equal(result.parentHash,txHash);
+});
