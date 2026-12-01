@@ -1,9 +1,10 @@
+import {reviewWithLocalModel} from "../ml/local-assistant.mjs";
 import {chromium} from "playwright";
 import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"],["/explain.mjs","explain.mjs"]]);
+const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"],["/explain.mjs","explain.mjs"],["/assistant-report.mjs","assistant-report.mjs"],["/review-knowledge.mjs","review-knowledge.mjs"]]);
 const mime={html:"text/html; charset=utf-8",mjs:"text/javascript; charset=utf-8",css:"text/css; charset=utf-8"};
 const server=createServer(async(req,res)=>{
   const file=assets.get(req.url);
@@ -48,6 +49,14 @@ try{
   await page.locator("#kind").selectOption("all");
   await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).click();
   assert.match(await page.locator("#explanation").innerText(),/contract-pause event was recorded/);
+  const assistant=await reviewWithLocalModel(event);
+  const importAssistant=value=>page.locator("#assistant-file").setInputFiles({name:"assistant.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(value))});
+  await importAssistant(assistant);
+  await page.waitForFunction(()=>document.getElementById("assistant-status").textContent.includes("Deterministic fallback"));
+  assert.equal(await page.locator("#assistant-checks li").count(),3);
+  await importAssistant({...assistant,observation:"invented"});
+  await page.waitForFunction(()=>document.getElementById("assistant-status").textContent.includes("Report rejected"));
+  assert.equal(await page.locator("#assistant-checks li").count(),0);
   await page.locator("#transition").click();
   assert.equal(await page.locator("#investigating").innerText(),"1");
   await page.locator("#note").fill("<img src=x onerror=alert(1)>");

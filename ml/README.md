@@ -13,3 +13,7 @@ For future supervised training, use only approved offline contract artifacts and
 ## Supervised baseline
 
 The offline numeric trainer implements three regularized multi-label logistic heads, family-disjoint chronological splits, train-only scaling, validation threshold selection, test metrics, per-label abstention and checksummed model manifests. See [dataset schema](dataset-schema.md). Synthetic fixtures verify mechanics; no DIVE-trained weights or real-world performance are claimed. The model is research-only, not deployed as a contract scanner.
+
+## Optional local language model
+
+See [local assistant](local-assistant.md) for model provisioning and evidence-bound reports. This is constrained LLM-assisted prioritization, not free-form vulnerability diagnosis. No model weights or real-model benchmark results are bundled.

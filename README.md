@@ -12,6 +12,7 @@ Defensive, read-only EVM contract event monitoring and evidence review. Developm
 - Responsive local evidence console: checkpoint schema/checksum validation, search, filters, pagination, review transitions, checksum-bound decision history export and restore, and single-event policy export.
 - Locally trained isolation forest for checkpoint-window anomaly analysis, with chronological calibration, evidence comparisons and abstention. See [ML methodology and data research](ml/README.md).
 - Offline supervised numeric research trainer with family-disjoint chronological holdout, per-label quality gates and model manifests. No externally trained weights bundled. See [dataset schema](ml/dataset-schema.md).
+- Optional local LLM-assisted review ordering with model digest checks, curated guidance, report import and explicit deterministic fallback. Requires a separately installed local model; live inference is not verified. See [local assistant](ml/local-assistant.md).
 - Node regression tests and Chromium smoke workflow. Browser toolchain pinned to Playwright 1.65.0; CI generates a test-toolchain CycloneDX SBOM and checks a SHA-256 manifest. These are not a signed artifact attestation or a complete legacy-stack inventory.
 
 ## Start

@@ -1,3 +1,4 @@
+import {inspectAssistantReport} from "./assistant-report.mjs";
 import {explainEvidence} from "./explain.mjs";
 import {learnAnomaly} from "./anomaly.mjs";
 import {inspectCheckpoint,evidenceId,evidenceSummary,filterEvidence,makePolicy,appendReview,replayHistory,exportReview,restoreReview} from "./evidence.mjs";
@@ -36,7 +37,7 @@ function render(){
   $("distribution-context").textContent=!state?"Import a checkpoint or explore a clearly labeled sample.":sample?"Synthetic example — not observed blockchain activity.":"Counts from the imported checkpoint only.";
 }
 function showDetail(e){
-  selected=e;const current=reviews.get(evidenceId(e));
+  selected=e;resetAssistant();const current=reviews.get(evidenceId(e));
   $("detail").hidden=false;$("event-title").textContent=label(e.kind);
   $("event-meta").textContent="Chain "+e.chainId+" · Block "+e.blockNumber+" · Log "+e.logIndex+"\nContract "+e.contract+"\nBlock hash "+e.blockHash+"\nTransaction "+e.txHash+"\nTopics "+e.topics.join(", ")+"\nData "+e.data;
   const explanation=explainEvidence(e,{source:sample?"synthetic_sample":"imported_checkpoint"});
@@ -48,6 +49,27 @@ function showDetail(e){
   $("transition").textContent=current?.status==="investigating"?"Resolve review":current?.status==="resolved"?"Reopen investigation":"Investigate";
   $("note").focus();
 }
+let assistantGeneration=0;
+function resetAssistant(){
+  assistantGeneration++;$("assistant-file").value="";$("assistant-file").disabled=sample;
+  $("assistant-status").textContent=sample?"Sample workspace — report import disabled.":"No assistant report imported.";
+  $("assistant-checks").replaceChildren();
+}
+$("assistant-file").addEventListener("change",async()=>{
+  const file=$("assistant-file").files[0],event=selected,token=++assistantGeneration;
+  $("assistant-checks").replaceChildren();
+  if(!file||!event||sample)return;
+  try{
+    if(file.size>65536)throw Error("Assistant report exceeds 64 KiB");
+    const result=await inspectAssistantReport(JSON.parse(await file.text()),event);
+    if(token!==assistantGeneration||event!==selected||sample)return;
+    $("assistant-status").textContent=result.method==="local_llm_ranked_review"?
+      "Imported report claims local LLM ranking ("+result.model.name+"). Evidence and content validated; model origin not authenticated.":
+      "Deterministic fallback — not AI. Evidence and content validated.";
+    for(const check of result.checks){const item=document.createElement("li");item.append(document.createTextNode(check.text+" "));
+      const a=document.createElement("a");a.href=check.source;a.textContent="Reference";a.target="_blank";a.rel="noopener noreferrer";item.append(a);$("assistant-checks").append(item);}
+  }catch(e){if(token===assistantGeneration)$("assistant-status").textContent="Report rejected: "+(e instanceof SyntaxError?"invalid JSON":e.message);}
+});
 function resetLearning(){
   $("ml-results").hidden=true;$("ml-features").replaceChildren();
   $("ml-status").textContent=sample?"Sample workspace — learning disabled. Import real monitoring history.":"Ready to learn from imported history. Checkpoint provenance is not independently authenticated here.";

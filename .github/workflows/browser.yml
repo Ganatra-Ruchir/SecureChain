@@ -21,5 +21,5 @@ jobs:
       - working-directory: browser
         run: npm sbom --sbom-format cyclonedx --include=dev > browser-sbom.json
       - run: |
-          sha256sum frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs browser/browser-sbom.json > console.sha256
+          sha256sum frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs frontend/assistant-report.mjs frontend/review-knowledge.mjs browser/browser-sbom.json > console.sha256
           sha256sum --check console.sha256

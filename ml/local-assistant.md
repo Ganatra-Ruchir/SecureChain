@@ -14,3 +14,5 @@ node ml/review.mjs checkpoint.json "CHAIN:TX_HASH:LOG_INDEX" new-review.json qwe
 The checkpoint must pass local schema and checksum checks. Output cannot overwrite an existing report. If the local model is absent, untrusted, or produces unsupported output, the result explicitly says deterministic_non_ai. Even successful inference only ranks review checks. It is not a vulnerability finding, threat confirmation or model accuracy result.
 
 CI uses mocked model HTTP responses to exercise the actual adapter and its rejection/fallback behavior. A real local model and hardware are not available in the implementation environment, so live inference quality and ranking usefulness remain unverified. Public dataset training also remains outstanding.
+
+To view the report in the console, import the same checkpoint, select its event, then import the assistant JSON in the Local model review panel. Browser validation checks exact evidence binding, checksum, approved guidance and schema. The displayed model identity is an unauthenticated claim in a local archive, not a signed attestation.

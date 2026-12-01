@@ -1,8 +1,8 @@
 import {createHash} from "node:crypto";
 import {explainEvidence} from "../frontend/explain.mjs";
-import {availableChecks} from "./review-knowledge.mjs";
+import {availableChecks,MODELS} from "./review-knowledge.mjs";
 const ORIGIN="http://127.0.0.1:11434";
-export const MODELS=Object.freeze(["qwen3:4b-instruct","qwen3.5:4b","qwen3.5:9b"]);
+export {MODELS};
 const hash=x=>typeof x==="string"&&/^[0-9a-f]{64}$/.test(x);
 const digest=x=>createHash("sha256").update(JSON.stringify(x)).digest("hex");
 const exact=(x,keys)=>x&&typeof x==="object"&&!Array.isArray(x)&&Object.keys(x).length===keys.length&&keys.every(k=>Object.hasOwn(x,k));
