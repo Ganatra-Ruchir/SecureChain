@@ -1,6 +1,7 @@
 // Research-only training; no network or model deployment. Numeric aggregate inputs only.
 import {readFile,writeFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
+import {assessCalibration} from "./calibration.mjs";
 function benchmark(csv){
  const features=["Avg_min_between_sent_tnx","Avg_min_between_received_tnx","Time_Diff_between_first_and_last_(Mins)","Sent_tnx","Received_Tnx","Number_of_Created_Contracts","Unique_Received_From_Addresses","Unique_Sent_To_Addresses"];
  const header=csv.split(/\r?\n/)[0].split(",");if(header[1]!=="Address"||header[2]!=="FLAG"||features.some((k,i)=>header[i+3]!==k))throw Error("Unexpected source schema");
@@ -54,7 +55,9 @@ function benchmark(csv){
  for(const [name,hidden] of [["logistic",[]],["neural_network",[16,8]]])for(const seed of [17,43,89]){
    const model=fit(seed,hidden),scores=va.map(model.score);let best={f1:-1,threshold:.5};
    for(let i=10;i<=90;i+=5){const m=metrics(va,scores,i/100);if(m.f1>best.f1)best=m;}
-   results.push({model:name,seed,epochs:model.epochs,validation:best,test:metrics(te,te.map(model.score),best.threshold)});
+   const testScores=te.map(model.score);
+   results.push({model:name,seed,epochs:model.epochs,validation:best,test:metrics(te,testScores,best.threshold),
+     calibration:assessCalibration(va.map(r=>r.y),scores,te.map(r=>r.y),testScores)});
  }
  return {version:1,task:"retrospective_ethereum_account_label_classification_research_only",rawRows:lines.length,malformed,duplicateRows,conflictingIds,ambiguousRows,featureCount:features.length,split:parts.map(p=>({rows:p.length,positive:p.filter(r=>r.y===1).length,negative:p.filter(r=>r.y===0).length})),splitSeed:20261202,architecture:[8,16,8,1],results,limitations:["One retrospective dataset; no time-aware or independent external validation.","Account tags are noisy labels, not adjudicated fraud.","Identical selected feature vectors grouped; related entities may still cross partitions.","Conflicting feature groups excluded, potentially inflating performance.","No deployment or contract vulnerability claims. No raw data or trained weights redistributed."]};
 }
