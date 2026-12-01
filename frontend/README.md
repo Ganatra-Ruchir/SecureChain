@@ -11,3 +11,5 @@ Open http://127.0.0.1:8000/. Import a checkpoint produced by automation/monitor.
 The ML analysis panel fits an isolation forest on imported checkpoint history. It abstains when there is insufficient historical variation. Synthetic sample mode disables model training and review export. See ../ml/README.md for limits and dataset research.
 
 CI packages the tested console assets, generated browser-toolchain SBOM and generated dependency lockfile. A separate job verifies the transferred bundle SHA-256 and contained file manifest. This is transfer-integrity verification, not signed provenance or a complete inventory of legacy components.
+
+Compatible newer checkpoint imports retain session review decisions only when the scope and full previous evidence prefix match, and appended events are strictly above the prior checkpoint height. Regressive or incompatible imports cannot silently discard decisions: export and reload to switch workspaces. Export a new archive after advancing. This checks evidence continuity, not consensus or ancestry of empty blocks.
