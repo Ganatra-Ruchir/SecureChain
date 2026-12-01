@@ -82,7 +82,7 @@ test("aggregate coverage cannot conceal disproportionate positive-case abstentio
  const positive=x.rows.filter(r=>r.labels.access_control===1);
  for(let i=0;i<15;i++)positive[i].features.bytecode_bytes=100000+i;
  const report=evaluateExternal(model,d,x),head=report.heads[0];
- assert.equal(report.version,2);assert.equal(report.coverage,.875);
+ assert.equal(report.version,3);assert.equal(report.coverage,.875);
  assert.equal(head.classCoverage.positive,.75);assert.equal(head.classCoverage.negative,1);
  assert.equal(head.abstainedSupport.positive,15);assert.equal(head.gates.overallCoverage,true);
  assert.equal(head.gates.positiveCoverage,false);assert.equal(head.status,"candidate_gate_failed");
@@ -97,4 +97,26 @@ test("empty positive class has explicit null coverage, never a passing head",()=
  for(const r of x.rows)r.labels.access_control=0;
  const head=evaluateExternal(model,d,x).heads[0];
  assert.equal(head.classCoverage.positive,null);assert.equal(head.status,"abstained");
+});
+
+test("large related families cannot mask low coverage across other families",()=>{
+ const d=fixture();d.provenance.kind="authorized_local";const model=trainSupervised(d),x=externalFixture();
+ const pos=x.rows.filter(r=>r.labels.access_control===1);
+ for(const r of pos.slice(0,50))r.family=h("one large external family");
+ for(const [i,r] of pos.slice(50).entries())r.features.bytecode_bytes=100000+i;
+ const report=evaluateExternal(model,d,x),head=report.heads[0];
+ assert.equal(head.gates.overallCoverage,true);
+ assert.equal(head.gates.positiveCoverage,true);
+ assert.equal(head.family.positiveFamilies,11);
+ assert.ok(Math.abs(head.family.positiveCoverage-1/11)<1e-12);
+ assert.equal(head.gates.familyPositiveCoverage,false);
+ assert.equal(head.status,"candidate_gate_failed");
+});
+test("many records from a single family cannot meet independent family support gate",()=>{
+ const d=fixture();d.provenance.kind="authorized_local";const model=trainSupervised(d),x=externalFixture();
+ for(const r of x.rows)r.family=h("single external family");
+ const result=evaluateExternal(model,d,x);
+ assert.equal(result.coverage,1);assert.equal(result.externalFamilies,1);
+ assert.ok(result.heads.every(h=>h.gates.familySupport===false&&h.status==="candidate_gate_failed"));
+ assert.ok(result.heads.every(h=>h.family.largestFamilyFraction===1));
 });
