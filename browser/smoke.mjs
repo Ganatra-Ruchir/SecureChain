@@ -4,7 +4,7 @@ import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"],["/explain.mjs","explain.mjs"],["/assistant-report.mjs","assistant-report.mjs"],["/review-knowledge.mjs","review-knowledge.mjs"]]);
+const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"],["/explain.mjs","explain.mjs"],["/assistant-report.mjs","assistant-report.mjs"],["/review-knowledge.mjs","review-knowledge.mjs"],["/workspace.mjs","workspace.mjs"],["/cases.mjs","cases.mjs"]]);
 const mime={html:"text/html; charset=utf-8",mjs:"text/javascript; charset=utf-8",css:"text/css; charset=utf-8"};
 const server=createServer(async(req,res)=>{
   const file=assets.get(req.url);
@@ -49,6 +49,27 @@ try{
   await page.locator("#kind").selectOption("all");
   await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).click();
   assert.match(await page.locator("#explanation").innerText(),/contract-pause event was recorded/);
+  await page.locator("#case-actor").fill("Local test reviewer");
+  await page.locator("#case-ingest").click();
+  await page.waitForFunction(()=>document.getElementById("case-unlinked").textContent==="1");
+  // Checkpoint ingestion deliberately retains the selected evidence; explicitly reselect for clarity.
+  await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).click();
+  await page.locator("#case-id").fill("case-001");
+  await page.locator("#case-name").fill("Review administrative change");
+  await page.locator("#case-create").click();
+  await page.waitForFunction(()=>document.getElementById("case-open").textContent==="1");
+  await page.locator("#case-owner").fill("Local investigator");
+  await page.locator("#case-assign").click();
+  await page.waitForFunction(()=>document.getElementById("case-meta").textContent.includes("Local investigator"));
+  await page.locator("#case-note").fill("Verify approved administrative action");
+  await page.locator("#case-transition").click();
+  await page.waitForFunction(()=>document.getElementById("case-investigating").textContent==="1");
+  await page.locator("#case-note").fill("Reviewed authorization");
+  await page.locator("#case-transition").click();
+  await page.waitForFunction(()=>document.getElementById("case-resolved").textContent==="1");
+  const caseDownload=page.waitForEvent("download");await page.locator("#case-export").click();
+  const caseFile=await caseDownload;const caseBytes=await readFile(await caseFile.path());
+  assert.equal(caseFile.suggestedFilename(),"securechain-workspace.json");
   const assistant=await reviewWithLocalModel(event);
   const importAssistant=value=>page.locator("#assistant-file").setInputFiles({name:"assistant.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(value))});
   await importAssistant(assistant);
@@ -71,6 +92,10 @@ try{
   await page.locator("#export").click();const archive=await review;assert.equal(archive.suggestedFilename(),"securechain-review.json");
   const archiveBytes=await readFile(await archive.path());
   await page.reload();
+  await page.locator("#case-file").setInputFiles({name:"workspace.json",mimeType:"application/json",buffer:caseBytes});
+  await page.waitForFunction(()=>document.getElementById("case-resolved").textContent==="1");
+  await page.locator("#case-select").selectOption("case-001");
+  assert.match(await page.locator("#case-history").innerText(),/Reviewed authorization/);
   await importFile(checkpoint);
   await page.waitForFunction(()=>document.getElementById("total").textContent==="1");
   await page.locator("#restore").setInputFiles({name:"review.json",mimeType:"application/json",buffer:archiveBytes});
