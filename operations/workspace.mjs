@@ -1,0 +1,110 @@
+// Local security operations domain. No network access, signing, or remediation.
+// Hash chaining detects accidental corruption; it does not authenticate operators.
+import {createHash} from "node:crypto";
+import {inspectCheckpoint,evidenceId} from "../frontend/evidence.mjs";
+const MAX_RECORDS=2000,MAX_CASES=1000,MAX_LINKS=100;
+const hex=/^[a-f0-9]{64}$/;
+const digest=value=>createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
+const fail=message=>{throw Error(message);};
+const safeText=(v,max)=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<=max&&!/[\u0000-\u001f\u007f]/u.test(v);
+const caseId=v=>typeof v==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v);
+const severity=new Set(["low","medium","high","critical"]);
+const time=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+const initial=()=>({checkpoint:null,evidence:new Map(),cases:new Map(),head:null,revision:0,lastTime:null});
+function links(v,state){
+  if(!Array.isArray(v)||!v.length||v.length>MAX_LINKS||new Set(v).size!==v.length||v.some(id=>typeof id!=="string"||!state.evidence.has(id)))
+    fail("Case links must reference unique imported evidence");
+}
+async function apply(state,record){
+  const {type,payload:p,at,actor}=record;
+  if(type==="ingest"){
+    if(!exact(p,["version","scope","height","blockHash","integrity","events"]))fail("Invalid checkpoint payload");
+    const previous=state.checkpoint;
+    if(previous&&(p.scope!==previous.scope||p.height<=previous.height||p.events.some(e=>e?.blockNumber<=previous.height)))
+      fail("Checkpoint must strictly extend the same evidence scope");
+    const next={...p,events:[...(previous?.events??[]),...p.events]};
+    await inspectCheckpoint(next);
+    state.checkpoint=next;
+    for(const e of p.events)state.evidence.set(evidenceId(e),e);
+    return;
+  }
+  if(!state.checkpoint)fail("Import checkpoint evidence before creating cases");
+  if(!caseId(p?.id))fail("Invalid case identifier");
+  const prior=state.cases.get(p.id);
+  if(type==="create"){
+    if(!exact(p,["id","title","severity","evidence"])||prior||state.cases.size>=MAX_CASES||!safeText(p.title,160)||!severity.has(p.severity))
+      fail("Invalid or duplicate case");
+    links(p.evidence,state);
+    state.cases.set(p.id,{id:p.id,title:p.title,severity:p.severity,status:"open",owner:null,evidence:[...p.evidence],createdAt:at,updatedAt:at,history:[{type,actor,at}]});
+    return;
+  }
+  if(!prior)fail("Unknown case");
+  if(type==="assign"){
+    if(!exact(p,["id","owner"])||!safeText(p.owner,100)||prior.status==="resolved"||prior.owner===p.owner)fail("Invalid assignment");
+    prior.owner=p.owner;
+  }else if(type==="link"){
+    if(!exact(p,["id","evidence"])||prior.status==="resolved")fail("Invalid evidence attachment");
+    links(p.evidence,state);
+    if(p.evidence.some(id=>prior.evidence.includes(id))||prior.evidence.length+p.evidence.length>MAX_LINKS)fail("Duplicate or excessive case links");
+    prior.evidence.push(...p.evidence);
+  }else if(type==="transition"){
+    if(!exact(p,["id","to","reason"])||!safeText(p.reason,500))fail("Transition requires a bounded reason");
+    const allowed={open:"investigating",investigating:"resolved",resolved:"investigating"};
+    if(p.to!==allowed[prior.status]||!prior.owner)fail("Invalid transition or missing owner");
+    prior.status=p.to;
+  }else if(type==="note"){
+    if(!exact(p,["id","note"])||!safeText(p.note,500))fail("Invalid case note");
+  }else fail("Unknown case operation");
+  prior.updatedAt=at;
+  prior.history.push({type,actor,at,detail:structuredClone(p)});
+}
+export async function replayWorkspace(ledger){
+  if(!exact(ledger,["version","head","records"])||ledger.version!==1||
+     !Array.isArray(ledger.records)||ledger.records.length>MAX_RECORDS||
+     !(ledger.head===null||typeof ledger.head==="string"&&hex.test(ledger.head)))fail("Invalid workspace ledger");
+  const state=initial();
+  for(const r of ledger.records){
+    if(!exact(r,["sequence","previous","type","actor","at","payload","hash"])||
+       r.sequence!==state.revision+1||r.previous!==state.head||!safeText(r.actor,100)||!time(r.at)||
+       (state.lastTime!==null&&r.at<state.lastTime)||typeof r.hash!=="string"||!hex.test(r.hash))
+      fail("Invalid ledger sequence, actor or timestamp");
+    const {hash,...body}=r;
+    if(hash!==digest(body))fail("Ledger record checksum mismatch");
+    await apply(state,r);
+    state.head=hash;state.revision=r.sequence;state.lastTime=r.at;
+  }
+  if(ledger.head!==state.head)fail("Ledger head mismatch");
+  return state;
+}
+export const emptyWorkspace=()=>({version:1,head:null,records:[]});
+export async function appendOperation(ledger,command,at=new Date().toISOString()){
+  const state=await replayWorkspace(ledger);
+  if(!exact(command,["expectedHead","type","actor","payload"])||command.expectedHead!==state.head)
+    fail("Workspace revision conflict or invalid command");
+  if(!safeText(command.actor,100)||!time(at)||(state.lastTime!==null&&at<state.lastTime)||ledger.records.length>=MAX_RECORDS)
+    fail("Invalid actor, time or workspace capacity reached");
+  let p=structuredClone(command.payload);
+  if(command.type==="ingest"){
+    if(!exact(p,["version","scope","height","blockHash","integrity","events"]))fail("Invalid checkpoint payload");
+    await inspectCheckpoint(p);
+    const prior=state.checkpoint;
+    if(prior&&(p.scope!==prior.scope||p.height<=prior.height||p.events.length<prior.events.length||
+      prior.events.some((e,i)=>JSON.stringify(e)!==JSON.stringify(p.events[i]))))
+      fail("Checkpoint must strictly extend the same evidence scope and prefix");
+    p={...p,events:p.events.slice(prior?.events.length??0)};
+  }
+  const body={sequence:state.revision+1,previous:state.head,type:command.type,actor:command.actor,at,payload:p};
+  const record={...body,hash:digest(body)};
+  await apply(state,record);
+  return {version:1,head:record.hash,records:[...ledger.records,record]};
+}
+export async function workspaceSummary(ledger){
+  const s=await replayWorkspace(ledger);
+  const counts={open:0,investigating:0,resolved:0};
+  for(const c of s.cases.values())counts[c.status]++;
+  const linked=new Set([...s.cases.values()].flatMap(c=>c.evidence));
+  return {version:1,head:s.head,revision:s.revision,checkpoint:s.checkpoint?{scope:s.checkpoint.scope,height:s.checkpoint.height,integrity:s.checkpoint.integrity}:null,
+    totalEvidence:s.evidence.size,unlinkedEvidence:s.evidence.size-linked.size,counts,cases:[...s.cases.values()].map(c=>structuredClone(c)),
+    limitation:"Local operator assertions; not authenticated identity, independently verified ancestry or confirmed security incidents."};
+}
