@@ -6,13 +6,13 @@ const hash="0x"+"c".repeat(64), txHash="0x"+"d".repeat(64);
 const policy={chainId:1,contracts:[contract],events:[{topic,kind:"contract_paused"}]};
 const log={address:contract,blockHash:hash,blockNumber:"0x8",transactionHash:txHash,
   logIndex:"0x0",topics:[topic],data:"0x",removed:false};
-function provider({chain="0x1",tip="0x9",blockHash=hash,logs=[log],failures=0}={}) {
+function provider({chain="0x1",tip="0x9",blockHash=hash,parentHash=txHash,logs=[log],failures=0}={}) {
   const calls=[];
   const rpc=async(method,params)=>{
     calls.push(method);
     if(failures-->0)throw new Error("transient");
     if(method==="eth_chainId")return chain;
-    if(method==="eth_getBlockByNumber")return {number:params[0]==="finalized"?tip:"0x8",hash:blockHash};
+    if(method==="eth_getBlockByNumber")return {number:params[0]==="finalized"?tip:"0x8",hash:blockHash,parentHash};
     if(method==="eth_getLogs"){
       assert.deepEqual(params,[{blockHash:hash,address:[contract],topics:[[topic]]}]);
       return logs;
