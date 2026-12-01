@@ -1,7 +1,7 @@
 import {inspectAssistantReport} from "./assistant-report.mjs";
 import {explainEvidence} from "./explain.mjs";
 import {learnAnomaly} from "./anomaly.mjs";
-import {inspectCheckpoint,evidenceId,evidenceSummary,filterEvidence,makePolicy,appendReview,replayHistory,exportReview,restoreReview} from "./evidence.mjs";
+import {inspectCheckpoint,evidenceId,evidenceSummary,filterEvidence,makePolicy,appendReview,replayHistory,exportReview,restoreReview,carryReview} from "./evidence.mjs";
 const $=id=>document.getElementById(id),reviews=new Map(),pageSize=25;
 let state=null,page=0,selected=null,history=[],revision=0,sample=false;
 const label=s=>s.replaceAll("_"," ");
@@ -118,9 +118,11 @@ $("file").addEventListener("change",async()=>{
     if(file.size>32*1024*1024)throw Error("Checkpoint exceeds 32 MiB");
     const imported=await inspectCheckpoint(JSON.parse(await file.text()));
     if(token!==generation)return;
-    state=imported;sample=false;resetLearning();reviews.clear();history=[];revision++;page=0;selected=null;$("detail").hidden=true;
+    const carried=state&&!sample&&history.length?carryReview(state,imported,history):null;
+    state=imported;sample=false;resetLearning();reviews.clear();history=carried?.history??[];revision++;page=0;selected=null;$("detail").hidden=true;
+    if(carried)for(const [id,review] of carried.reviews)reviews.set(id,review);
     $("checkpoint").textContent="Checkpoint block "+state.height;
-    $("notice").textContent="Checkpoint schema and checksum verified locally. Provider provenance is not independently verified by this console.";
+    $("notice").textContent=carried?"Review history retained against matching evidence prefix. Export a new archive. Block ancestry and provider provenance are not independently verified here.":"Checkpoint schema and checksum verified locally. Provider provenance is not independently verified by this console.";
     render();
   }catch(e){if(token===generation)$("notice").textContent="Import rejected: "+(e instanceof SyntaxError?"invalid JSON":e.message);}
 });
