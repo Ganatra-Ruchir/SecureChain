@@ -17,3 +17,7 @@ The offline numeric trainer implements three regularized multi-label logistic he
 ## Optional local language model
 
 See [local assistant](local-assistant.md) for model provisioning and evidence-bound reports. This is constrained LLM-assisted prioritization, not free-form vulnerability diagnosis. No model weights or real-model benchmark results are bundled.
+
+## Real-data neural benchmark
+
+The separate [Farrugia account-label benchmark](real-benchmark.md) was actually executed on 4,681 historical Ethereum account records (4,626 after cleaning). It includes three seeds, the same held-out test set for the neural and logistic models, validation-only early stopping and threshold selection, and aggregate confusion/ROC/PR/Brier metrics in [results](real-benchmark-results.json). It does not train the DIVE contract-vulnerability heads or establish real-world attack detection accuracy. Reproduction requires a separately authorized copy of the pinned source; no raw data or weights are distributed. CI checks the report arithmetic and runner rejection behavior, not a fresh external data training run.

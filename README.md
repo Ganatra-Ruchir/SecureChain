@@ -43,3 +43,7 @@ Live-chain validation, authenticated multi-user incident management, full multi-
 ## License
 
 MIT.
+
+## Measured neural-network research benchmark
+
+An offline, two-hidden-layer neural network was trained on the historical Farrugia Ethereum account dataset and compared with a logistic baseline on the same duplicate-aware held-out partition. See [method and limitations](ml/real-benchmark.md) and [actual aggregate results](ml/real-benchmark-results.json). This is a retrospective account-tag benchmark, not a contract-vulnerability detector or live fraud classifier. No source data or trained weights are redistributed, and model deployment requires license and independent temporal-validation review.
