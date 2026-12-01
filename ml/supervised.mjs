@@ -123,6 +123,28 @@ export function researchPredict(model,features){
       contributions:FEATURES.map((name,i)=>({name,logitContribution:z[i]*h.weights[i+1]}))})};
 }
 
+// Family-macro diagnostics: each supplied family receives equal weight per
+// applicable class, including abstentions. These are descriptive, not confidence intervals.
+function familyDiagnostics(future,eligible,scores,index,threshold){
+  const groups=new Map(),accepted=new Map(eligible.map((r,i)=>[r.id,scores[i]]));
+  for(const row of future){
+    const g=groups.get(row.family)??{positive:0,negative:0,acceptedPositive:0,acceptedNegative:0,tp:0,fp:0};
+    const positive=row.y[index]===1,p=accepted.get(row.id);
+    g[positive?"positive":"negative"]++;
+    if(p!==undefined){g[positive?"acceptedPositive":"acceptedNegative"]++;if(p>=threshold)g[positive?"tp":"fp"]++;}
+    groups.set(row.family,g);
+  }
+  const all=[...groups.values()],pos=all.filter(g=>g.positive),neg=all.filter(g=>g.negative),alerts=all.filter(g=>g.tp+g.fp);
+  const mean=(list,fn)=>list.length?list.reduce((n,g)=>n+fn(g),0)/list.length:null;
+  return {families:all.length,positiveFamilies:pos.length,negativeFamilies:neg.length,alertFamilies:alerts.length,
+    largestFamilyFraction:all.reduce((n,g)=>Math.max(n,g.positive+g.negative),0)/future.length,
+    positiveCoverage:mean(pos,g=>g.acceptedPositive/g.positive),
+    negativeCoverage:mean(neg,g=>g.acceptedNegative/g.negative),
+    fullCohortRecall:mean(pos,g=>g.tp/g.positive),
+    precision:mean(alerts,g=>g.tp/(g.tp+g.fp)),
+    falsePositiveRate:mean(neg,g=>g.acceptedNegative?g.fp/g.acceptedNegative:0),
+    falsePositiveRateNote:"Family mean over negative-bearing families; zero accepted negatives contribute zero; interpret with negative coverage."};
+}
 // Independent candidate evaluation. All original rows (including discarded
 // families and internal holdout) are excluded from the external cohort.
 export function evaluateExternal(model,development,external){
@@ -161,15 +183,18 @@ export function evaluateExternal(model,development,external){
     const falsePositiveRate=measured.fp/(measured.fp+measured.tn);
     const fullCohortRecall=measured.tp/fullSupport.positive;
     const probabilityDiagnostics=calibrationMetrics(y,p);
+    const family=familyDiagnostics(future,eligible,p,i,h.threshold);
     const gates={overallCoverage:coverage>=.8,positiveCoverage:classCoverage.positive>=.8,
       negativeCoverage:classCoverage.negative>=.8,precision:measured.precision>=.65,
       fullCohortRecall:fullCohortRecall>=.5,averagePrecision:measured.averagePrecision>=measured.prevalence+.1,
-      brier:measured.brier<baselineBrier};
+      brier:measured.brier<baselineBrier,familySupport:family.positiveFamilies>=10&&family.negativeFamilies>=10,
+      familyPositiveCoverage:family.positiveCoverage>=.8,familyNegativeCoverage:family.negativeCoverage>=.8,
+      familyRecall:family.fullCohortRecall>=.5,familyPrecision:family.precision!==null&&family.precision>=.65};
     const passes=Object.values(gates).every(Boolean);
     return {...base,status:passes?"candidate_gate_passed":"candidate_gate_failed",threshold:h.threshold,
-      metrics:measured,falsePositiveRate,fullCohortRecall,baselineBrier,probabilityDiagnostics,gates};
+      metrics:measured,falsePositiveRate,fullCohortRecall,baselineBrier,probabilityDiagnostics,family,gates};
   });
-  const payload={version:2,method:"frozen_model_external_candidate_evaluation",
+  const payload={version:3,method:"frozen_model_external_candidate_evaluation",
     modelIntegrity:model.integrity,developmentDigest:m.datasetSha256,externalDigest:digest(external),
     developmentEnd:end,externalStart:future.reduce((min,r)=>r.time<min?r.time:min,"9999-12-31"),
     totalRows:future.length,eligibleRows:eligible.length,abstainedRows:future.length-eligible.length,
