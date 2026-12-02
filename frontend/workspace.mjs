@@ -2,7 +2,9 @@
 // Hash chaining detects accidental corruption; it does not authenticate operators.
 
 import {inspectCheckpoint,evidenceId} from "./evidence.mjs";
-const MAX_RECORDS=2000,MAX_CASES=1000,MAX_LINKS=100;
+const MAX_RECORDS=2000,MAX_CASES=1000,MAX_LINKS=100,MAX_PLANS=200;
+const changeKinds=new Set(['ownership_changed','contract_paused','contract_upgraded']);
+const changeKey=e=>[e.chainId,e.contract,e.kind,e.txHash].join(':');
 const hex=/^[a-f0-9]{64}$/;
 const digest=async value=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(value)))),v=>v.toString(16).padStart(2,"0")).join("");
 const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===keys.length&&keys.every(k=>Object.hasOwn(v,k));
@@ -11,10 +13,55 @@ const safeText=(v,max)=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<
 const caseId=v=>typeof v==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v);
 const severity=new Set(["low","medium","high","critical"]);
 const time=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
-const initial=()=>({checkpoint:null,evidence:new Map(),cases:new Map(),head:null,revision:0,lastTime:null,lastIngestAt:null});
+const initial=()=>({checkpoint:null,evidence:new Map(),cases:new Map(),head:null,revision:0,lastTime:null,lastIngestAt:null,plans:new Map(),planKeys:new Map(),changeObservations:new Map()});
 function links(v,state){
   if(!Array.isArray(v)||!v.length||v.length>MAX_LINKS||new Set(v).size!==v.length||v.some(id=>typeof id!=="string"||!state.evidence.has(id)))
     fail("Case links must reference unique imported evidence");
+}
+// An operator-declared expectation is not authenticated governance approval.
+function classifyChanges(state,events,height){
+  const byPlan=new Map();
+  for(const e of events){
+    const id=evidenceId(e),plan=state.planKeys.get(changeKey(e));
+    const eligible=plan?.status==="pending"&&e.blockNumber>=plan.fromHeight&&e.blockNumber<=plan.toHeight;
+    const row={id,chainId:e.chainId,contract:e.contract,kind:e.kind,txHash:e.txHash,blockNumber:e.blockNumber,logIndex:e.logIndex,
+      classification:"review_required",reason:plan?"outside_active_expectation":"no_prior_expectation",planId:plan?.id??null};
+    state.changeObservations.set(id,row);
+    if(eligible){const list=byPlan.get(plan.id)??[];list.push(row);byPlan.set(plan.id,list);}
+  }
+  for(const [id,list] of byPlan){
+    const p=state.plans.get(id);
+    p.status=list.length===1?"observed_match":"ambiguous";
+    p.observedCount=list.length;
+    for(const row of list){row.classification=list.length===1?"declared_match":"review_required";row.reason=list.length===1?"exact_prior_expectation":"multiple_matching_logs";}
+  }
+  for(const p of state.plans.values())if(p.status==="pending"&&height>=p.toHeight)p.status="window_elapsed";
+}
+function registerChange(state,p,record){
+  if(!exact(p,["id","chainId","contract","kind","txHash","fromHeight","toHeight"])||!caseId(p.id)||
+    !Number.isSafeInteger(p.chainId)||p.chainId<1||typeof p.contract!=="string"||!/^0x[0-9a-f]{40}$/.test(p.contract)||
+    !changeKinds.has(p.kind)||typeof p.txHash!=="string"||!/^0x[0-9a-f]{64}$/.test(p.txHash)||
+    !Number.isSafeInteger(p.fromHeight)||!Number.isSafeInteger(p.toHeight)||p.fromHeight<=state.checkpoint.height||
+    p.toHeight<p.fromHeight||p.toHeight-p.fromHeight>=256||p.toHeight-state.checkpoint.height>4096||
+    state.plans.size>=MAX_PLANS||state.plans.has(p.id)||state.planKeys.has(changeKey(p)))
+    fail("Invalid, duplicate, retrospective or excessive change expectation");
+  const knownChain=state.checkpoint.events[0]?.chainId;
+  if(knownChain!==undefined&&knownChain!==p.chainId)fail("Change expectation chain differs from imported evidence");
+  const plan={...p,registeredAt:record.at,registeredHeight:state.checkpoint.height,status:"pending",observedCount:0};
+  state.plans.set(p.id,plan);state.planKeys.set(changeKey(p),plan);
+}
+function changeSummary(state,linked){
+  const counts={declared_match:0,review_required:0},planCounts={pending:0,observed_match:0,ambiguous:0,window_elapsed:0,cancelled:0};
+  for(const p of state.plans.values())planCounts[p.status]++;
+  const queue=[];
+  for(const row of state.changeObservations.values()){
+    counts[row.classification]++;
+    if(row.classification==="review_required")queue.push({...row,linkedToCase:linked.has(row.id)});
+  }
+  queue.sort((a,b)=>Number(a.linkedToCase)-Number(b.linkedToCase)||b.blockNumber-a.blockNumber||a.logIndex-b.logIndex||a.id.localeCompare(b.id));
+  return {source:"local_declared_expectations_not_ai",counts,planCounts,reviewCount:queue.length,shownReviewCount:Math.min(100,queue.length),
+    reviewQueue:queue.slice(0,100),plans:[...state.plans.values()].map(p=>({...p})),
+    limitation:"Matches are local operator expectations, not authenticated approval, safe transactions or confirmed threats. Ordering is relative to ledger ingestion, not real-world time. Unmatched evidence requires review."};
 }
 async function apply(state,record){
   const {type,payload:p,at,actor}=record;
@@ -25,11 +72,17 @@ async function apply(state,record){
       fail("Checkpoint must strictly extend the same evidence scope");
     const next={...p,events:[...(previous?.events??[]),...p.events]};
     await inspectCheckpoint(next);
+    classifyChanges(state,p.events,p.height);
     state.checkpoint=next;state.lastIngestAt=at;
     for(const e of p.events)state.evidence.set(evidenceId(e),e);
     return;
   }
   if(!state.checkpoint)fail("Import checkpoint evidence before creating cases");
+  if(type==="register_change"){registerChange(state,p,record);return;}
+  if(type==="cancel_change"){
+    if(!exact(p,["id"])||state.plans.get(p.id)?.status!=="pending")fail("Only pending expectations can be cancelled");
+    state.plans.get(p.id).status="cancelled";return;
+  }
   if(!caseId(p?.id))fail("Invalid case identifier");
   const prior=state.cases.get(p.id);
   if(type==="create"){
@@ -135,7 +188,7 @@ export async function workspaceSummary(ledger){
   const linked=new Set([...s.cases.values()].flatMap(c=>c.evidence));
   return {version:1,head:s.head,revision:s.revision,checkpoint:s.checkpoint?{scope:s.checkpoint.scope,height:s.checkpoint.height,integrity:s.checkpoint.integrity}:null,
     totalEvidence:s.evidence.size,unlinkedEvidence:s.evidence.size-linked.size,counts,
-    correlation:correlationSummary(s),
+    correlation:correlationSummary(s),changes:changeSummary(s,linked),
     health:{lastLocalIngestAt:s.lastIngestAt,checkpointHeight:s.checkpoint?.height??null,checkpointIntegrity:s.checkpoint?.integrity??null,
       liveProviderStatus:"unknown_offline",limitation:"Local ingest time is an operator-side ledger timestamp, not chain observation time or proof of freshness."},
     cases:[...s.cases.values()].map(c=>structuredClone(c)),
