@@ -5,7 +5,7 @@ import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {emptyWorkspace,appendOperation,replayWorkspace,workspaceSummary} from "../operations/workspace.mjs";
-import {inspectWorkspaceFile,executeWorkspaceFile} from "../operations/local.mjs";
+import {inspectWorkspaceFile,executeWorkspaceFile,workspaceAnchor,verifyWorkspaceAnchor,anchorWorkspaceFile,verifyWorkspaceFile,recoverWorkspaceFile} from "../operations/local.mjs";
 import {evidenceId} from "../frontend/evidence.mjs";
 const h=n=>"0x"+n.toString(16).padStart(64,"0"),time="2026-12-02T00:00:00.000Z";
 const event=n=>({chainId:1,contract:"0x"+"a".repeat(40),txHash:h(100+n),logIndex:0,kind:"contract_paused",blockNumber:n,blockHash:h(n),topics:[h(42)],data:"0x",finalized:true});
@@ -59,5 +59,51 @@ test("filesystem persistence is atomic, exclusive and fails closed on invalid st
     await rm(path+".lock");await writeFile(path,"broken");
     await assert.rejects(executeWorkspaceFile(path,{},time));
     assert.equal(await readFile(path,"utf8"),"broken");
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("retained prefix detects valid rollback, divergent rehash, scope mismatch and malformed anchors",async()=>{
+  const older=await seeded(),current=await append(older,"create",create),anchor=await workspaceAnchor(current);
+  assert.equal((await verifyWorkspaceAnchor(current,anchor)).status,"matches_retained_prefix");
+  const extended=await append(current,"assign",{id:"case-1",owner:"reviewer"});
+  assert.equal((await verifyWorkspaceAnchor(extended,anchor)).currentRevision,3);
+  await assert.rejects(verifyWorkspaceAnchor(older,anchor),/rollback/);
+  const fork=await append(older,"create",{...create,title:"Different valid case"});
+  await assert.rejects(verifyWorkspaceAnchor(fork,anchor),/divergence/);
+  await assert.rejects(verifyWorkspaceAnchor(current,{...anchor,scope:"b".repeat(64)}),/scope mismatch/);
+  for(const bad of [null,{}, {...anchor,revision:0},{...anchor,revision:2001},{...anchor,head:"x"},{...anchor,extra:true}])
+    await assert.rejects(verifyWorkspaceAnchor(current,bad),/Invalid independently retained/);
+  await assert.rejects(workspaceAnchor(emptyWorkspace()),/empty workspace/);
+  const corrupt=structuredClone(current);corrupt.records[1].actor="tampered";
+  await assert.rejects(verifyWorkspaceAnchor(corrupt,anchor),/checksum mismatch/);
+});
+test("anchored recovery preserves originals, rejects rollback and never clobbers a destination",async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"securechain-recovery-"));
+  const backup=join(dir,"backup.json"),anchorPath=join(dir,"anchor.json"),destination=join(dir,"restored.json");
+  try{
+    const older=await seeded(),current=await append(older,"create",create);
+    await writeFile(backup,JSON.stringify(current));
+    await writeFile(anchorPath,JSON.stringify(await anchorWorkspaceFile(backup)));
+    assert.equal((await verifyWorkspaceFile(backup,anchorPath)).currentRevision,2);
+    await writeFile(destination,"damaged original");
+    await assert.rejects(recoverWorkspaceFile(destination,backup,anchorPath),{code:"EEXIST"});
+    assert.equal(await readFile(destination,"utf8"),"damaged original");
+    await rm(destination);
+    await writeFile(backup,JSON.stringify(older));
+    await assert.rejects(recoverWorkspaceFile(destination,backup,anchorPath),/rollback/);
+    await assert.rejects(readFile(destination),{code:"ENOENT"});
+    await assert.rejects(readFile(destination+".lock"),{code:"ENOENT"});
+    await writeFile(backup,JSON.stringify(current));
+    await writeFile(destination+".lock","");
+    await assert.rejects(recoverWorkspaceFile(destination,backup,anchorPath),{code:"EEXIST"});
+    await rm(destination+".lock");
+    const result=await recoverWorkspaceFile(destination,backup,anchorPath);
+    assert.equal(result.summary.counts.open,1);
+    assert.deepEqual(await inspectWorkspaceFile(destination),result.summary);
+    assert.equal(await readFile(destination,"utf8"),await readFile(backup,"utf8"));
+    const second=join(dir,"second.json");await writeFile(backup,"broken");
+    await assert.rejects(recoverWorkspaceFile(second,backup,anchorPath));
+    await assert.rejects(readFile(second),{code:"ENOENT"});
+    await assert.rejects(readFile(second+".lock"),{code:"ENOENT"});
   }finally{await rm(dir,{recursive:true,force:true});}
 });
