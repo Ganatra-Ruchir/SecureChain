@@ -1,18 +1,21 @@
 // Single-writer local POSIX workspace; never expose this CLI as an HTTP API.
 import {open,rename,unlink,link} from "node:fs/promises";
+import {constants} from "node:fs";
 import {dirname} from "node:path";
 import {randomUUID} from "node:crypto";
 import {pathToFileURL} from "node:url";
 import {emptyWorkspace,appendOperation,workspaceSummary,replayWorkspace} from "./workspace.mjs";
 const LIMIT=32*1024*1024;
 async function readBounded(path){
-  const f=await open(path,"r");
+  // POSIX local inputs: do not follow terminal symlinks or wait on named pipes.
+  const f=await open(path,constants.O_RDONLY|constants.O_NONBLOCK|constants.O_NOFOLLOW);
   try{
     const s=await f.stat();
     if(!s.isFile()||s.size<1||s.size>LIMIT)throw Error("Invalid local input size");
     const buf=Buffer.alloc(s.size+1);let n=0;
     while(n<buf.length){const {bytesRead}=await f.read(buf,n,buf.length-n,null);if(!bytesRead)break;n+=bytesRead;}
-    if(n!==s.size)throw Error("Input changed during read");
+    const after=await f.stat();
+    if(n!==s.size||after.size!==s.size||after.mtimeMs!==s.mtimeMs||after.ctimeMs!==s.ctimeMs)throw Error("Input changed during read");
     return JSON.parse(buf.subarray(0,n).toString("utf8"));
   }finally{await f.close();}
 }
