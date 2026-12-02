@@ -44,3 +44,37 @@ test("ambiguous multiple matches, cancelled plans and elapsed windows remain rev
   assert.equal(r.plans.find(x=>x.id==="multi").observedCount,2);
   assert.equal(r.reviewCount,5);
 });
+
+test("command centre counts the entire review queue, not only the displayed slice",async()=>{
+  const events=Array.from({length:105},(_,i)=>ev(10,1000+i,i));
+  let l=await add(emptyWorkspace(),"ingest",cp(events,10));
+  const first=(await workspaceSummary(l));
+  assert.equal(first.changes.reviewQueue.length,100);
+  assert.equal(first.triage.unlinkedReviewCount,105);
+  assert.equal(first.triage.unlinkedAmbiguousCount,0);
+  assert.equal(first.triage.activeUnassigned,0);
+  l=await add(l,"create",{id:"work",title:"Review workload",severity:"high",evidence:[evidenceId(events[104])]});
+  let r=await workspaceSummary(l);
+  assert.equal(r.triage.unlinkedReviewCount,104);
+  assert.equal(r.triage.activeHighPriority,1);
+  assert.equal(r.triage.activeUnassigned,1);
+  l=await add(l,"assign",{id:"work",owner:"operator"});
+  l=await add(l,"transition",{id:"work",to:"investigating",reason:"Inspect"});
+  l=await add(l,"link",{id:"work",evidence:[evidenceId(events[0])]});
+  l=await add(l,"transition",{id:"work",to:"resolved",reason:"Documented"});
+  r=await workspaceSummary(l);
+  assert.equal(r.triage.unlinkedReviewCount,103);
+  assert.equal(r.triage.activeHighPriority,0);
+  assert.equal(r.triage.activeUnassigned,0);
+  assert.equal(r.health.liveProviderStatus,"unknown_offline");
+  await assert.rejects(add(l,"link",{id:"work",evidence:[evidenceId(events[1])]}),/Invalid evidence attachment/);
+});
+test("ambiguous unlinked observations lead newer routine observations without asserting threat",async()=>{
+  let l=await add(emptyWorkspace(),"ingest",cp([initial],10));
+  l=await add(l,"register_change",plan("ambiguous",40));
+  l=await add(l,"ingest",cp([initial,ev(11,40),ev(11,40,1),ev(12,41)],12));
+  const r=await workspaceSummary(l);
+  assert.equal(r.triage.unlinkedAmbiguousCount,2);
+  assert.equal(r.triage.source,"deterministic_work_queue_not_ai");
+  assert.deepEqual(r.changes.reviewQueue.slice(0,2).map(e=>e.reason),["multiple_matching_logs","multiple_matching_logs"]);
+});

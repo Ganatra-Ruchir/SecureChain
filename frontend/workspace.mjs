@@ -58,8 +58,11 @@ function changeSummary(state,linked){
     counts[row.classification]++;
     if(row.classification==="review_required")queue.push({...row,linkedToCase:linked.has(row.id)});
   }
-  queue.sort((a,b)=>Number(a.linkedToCase)-Number(b.linkedToCase)||b.blockNumber-a.blockNumber||a.logIndex-b.logIndex||a.id.localeCompare(b.id));
-  return {source:"local_declared_expectations_not_ai",counts,planCounts,reviewCount:queue.length,shownReviewCount:Math.min(100,queue.length),
+  // Ambiguity is a review priority, not an estimate of threat severity.
+  queue.sort((a,b)=>Number(a.linkedToCase)-Number(b.linkedToCase)||Number(b.reason==="multiple_matching_logs")-Number(a.reason==="multiple_matching_logs")||b.blockNumber-a.blockNumber||a.logIndex-b.logIndex||a.id.localeCompare(b.id));
+  const unlinkedReviewCount=queue.filter(row=>!row.linkedToCase).length;
+  const unlinkedAmbiguousCount=queue.filter(row=>!row.linkedToCase&&row.reason==="multiple_matching_logs").length;
+  return {source:"local_declared_expectations_not_ai",counts,planCounts,reviewCount:queue.length,unlinkedReviewCount,unlinkedAmbiguousCount,shownReviewCount:Math.min(100,queue.length),
     reviewQueue:queue.slice(0,100),plans:[...state.plans.values()].map(p=>({...p})),
     limitation:"Matches are local operator expectations, not authenticated approval, safe transactions or confirmed threats. Ordering is relative to ledger ingestion, not real-world time. Unmatched evidence requires review."};
 }
@@ -186,9 +189,14 @@ export async function workspaceSummary(ledger){
   const counts={open:0,investigating:0,resolved:0};
   for(const c of s.cases.values())counts[c.status]++;
   const linked=new Set([...s.cases.values()].flatMap(c=>c.evidence));
+  const changes=changeSummary(s,linked),active=[...s.cases.values()].filter(c=>c.status!=="resolved");
+  const triage={source:"deterministic_work_queue_not_ai",unlinkedReviewCount:changes.unlinkedReviewCount,
+    unlinkedAmbiguousCount:changes.unlinkedAmbiguousCount,activeUnassigned:active.filter(c=>!c.owner).length,
+    activeHighPriority:active.filter(c=>c.severity==="high"||c.severity==="critical").length,
+    limitation:"Workload indicators, not threat probabilities. Priority is operator assigned; linked does not mean resolved."};
   return {version:1,head:s.head,revision:s.revision,checkpoint:s.checkpoint?{scope:s.checkpoint.scope,height:s.checkpoint.height,integrity:s.checkpoint.integrity}:null,
     totalEvidence:s.evidence.size,unlinkedEvidence:s.evidence.size-linked.size,counts,
-    correlation:correlationSummary(s),changes:changeSummary(s,linked),
+    correlation:correlationSummary(s),changes,triage,
     health:{lastLocalIngestAt:s.lastIngestAt,checkpointHeight:s.checkpoint?.height??null,checkpointIntegrity:s.checkpoint?.integrity??null,
       liveProviderStatus:"unknown_offline",limitation:"Local ingest time is an operator-side ledger timestamp, not chain observation time or proof of freshness."},
     cases:[...s.cases.values()].map(c=>structuredClone(c)),
