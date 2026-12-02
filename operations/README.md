@@ -26,3 +26,17 @@ The ledger has a hash-chained sequence, explicit expected head for concurrent ed
 The browser case panel shares the same domain implementation. Import a real checkpoint, ingest it, select an evidence row, create a case, and assign/transition/note/link. Export the entire case ledger to retain session changes; import it in a fresh session or use it as the local CLI workspace file. Importing a case ledger does not automatically load the separate evidence review panel. Do not confuse exported case ledgers with event-review archives. Browser operations do not automatically write disk state or synchronize across tabs.
 
 Tests: node --test automation/operations.test.mjs; browser smoke covers creation, assignment, resolution, export and restore. No public server, database deployment, authentication, credentials, signing, transactions, or automatic remediation is provided.
+
+## Retained integrity anchors and non-destructive recovery
+
+Create an anchor from a validated nonempty ledger, then retain it in a separate trusted location (for example, offline media controlled by the operator). Keep the latest known-good anchor; an older anchor cannot detect removal of subsequent records.
+
+```sh
+node operations/local.mjs anchor operations/local/cases.local-workspace.json
+node operations/local.mjs verify operations/local/cases.local-workspace.json /trusted-offline/latest-anchor.json
+node operations/local.mjs recover operations/local/recovered.local-workspace.json operations/local/backup.local-workspace.json /trusted-offline/latest-anchor.json
+```
+
+The first command prints anchor JSON. Store it independently; do not overwrite the latest trusted anchor from an unverified ledger. Verify replays the complete ledger and checks the anchored revision, scope and record hash. Valid descendants are accepted, shorter histories and divergent anchored prefixes are rejected. This is neither authenticated time nor independent chain finality. It cannot detect rewriting after the retained revision or coordinated tampering with the anchor. Anchor verification is explicit, not automatically enforced by inspect or apply.
+
+Recovery requires a validated backup and retained anchor, writes a **new** destination using an exclusive lock and atomic POSIX hard-link publication, and refuses to overwrite an existing destination. Keep the damaged original for investigation. Use a trusted private directory and a filesystem that supports hard links and directory fsync. A crash may leave a lock or temporary file; inspect these manually after confirming no writer is active. If directory sync fails after publication, treat the result as uncertain and verify the destination before retrying. This workflow does not claim automatic crash recovery, external timestamping or authenticated multi-user operations.
