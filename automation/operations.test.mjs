@@ -155,3 +155,37 @@ test("anchored CLI workflow rejects omitted anchors and never bootstraps on appl
     await assert.rejects(invoke("init",path,command));
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("cross-contract correlation uses exact transaction evidence, not block or event-type association",async()=>{
+  const a=event(1),b={...a,contract:"0x"+"b".repeat(40),logIndex:1,kind:"contract_upgraded"};
+  const sameBlock={...a,txHash:h(999),contract:"0x"+"c".repeat(40),logIndex:2};
+  const repeatedContract={...a,logIndex:3};
+  const next=event(2);
+  let l=await append(emptyWorkspace(),"ingest",checkpoint([a,b,sameBlock,repeatedContract,next],2));
+  let s=await workspaceSummary(l);
+  assert.equal(s.correlation.totalGroups,1);
+  const g=s.correlation.groups[0];
+  assert.equal(g.eventCount,3);assert.equal(g.contractCount,2);assert.equal(g.unlinkedEvidence,3);
+  assert.deepEqual(g.evidence.map(e=>e.id),[a,b,repeatedContract].map(evidenceId));
+  assert.equal(s.correlation.source,"deterministic_not_ai");
+  assert.equal(s.health.liveProviderStatus,"unknown_offline");assert.equal(s.health.lastLocalIngestAt,time);
+  l=await append(l,"create",{...create,evidence:g.evidence.map(e=>e.id)});
+  s=await workspaceSummary(l);
+  assert.equal(s.correlation.groups[0].unlinkedEvidence,0);assert.deepEqual(s.correlation.groups[0].caseIds,["case-1"]);
+  assert.equal(s.unlinkedEvidence,2);assert.equal(s.health.lastLocalIngestAt,time);
+  await assert.rejects(append(l,"link",{id:"case-1",evidence:[evidenceId(a)]}),/Duplicate/);
+  const bad=structuredClone(l);bad.records[0].payload.events[0].contract="0x"+"d".repeat(40);
+  await assert.rejects(workspaceSummary(bad),/checksum mismatch/);
+});
+test("correlation caps results without presenting truncated evidence as complete",async()=>{
+  const many=Array.from({length:101},(_,i)=>({...event(1),logIndex:i,contract:"0x"+(i%2?"b":"a").repeat(40)}));
+  const other=Array.from({length:101},(_,i)=>[event(i+2),{...event(i+2),contract:"0x"+"b".repeat(40),logIndex:1}]).flat();
+  const l=await append(emptyWorkspace(),"ingest",checkpoint([...many,...other],102));
+  const s=await workspaceSummary(l);
+  assert.equal(s.correlation.totalGroups,102);assert.equal(s.correlation.shownGroups,100);
+  assert.equal(s.correlation.groups[0].blockNumber,102);
+  const large=await workspaceSummary(await append(emptyWorkspace(),"ingest",checkpoint(many,1)));
+  const g=large.correlation.groups[0];
+  assert.equal(g.eventCount,101);assert.equal(g.evidence.length,100);assert.equal(g.complete,false);
+  await assert.rejects(append(l,"create",{...create,evidence:many.map(evidenceId)}),/unique imported evidence/);
+});
