@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {scanOnce} from "./checkpoint.mjs";
+import {scanOnce,auditCheckpointHistory} from "./checkpoint.mjs";
 const contract="0x"+"a".repeat(40),topic="0x"+"b".repeat(64);
 const policy={chainId:1,contracts:[contract],events:[{topic,kind:"contract_paused"}]};
 const hash=n=>"0x"+n.toString(16).padStart(64,"0");
@@ -103,4 +103,41 @@ test("a repeated transaction in a different block with a different log index fai
   };};
   await assert.rejects(scanOnce(p,policy,8,conflicting(),conflicting()),/Contradictory checkpoint evidence/);
   assert.equal(await readFile(p,"utf8"),before);
+}));
+
+test("historical audit reverifies empty blocks, scope and interval without modifying checkpoint",()=>fixture(async p=>{
+  const emptyAtNine=()=>{const base=provider();return async(method,params)=>method==="eth_getLogs"&&params[0].blockHash===hash(9)?[]:base(method,params);};
+  for(let i=0;i<3;i++)await scanOnce(p,policy,8,emptyAtNine(),emptyAtNine());
+  const before=await readFile(p,"utf8");
+  const result=await auditCheckpointHistory(p,policy,8,8,10,emptyAtNine(),emptyAtNine());
+  assert.equal(result.verifiedBlocks,3);assert.equal(result.verifiedEvents,2);assert.equal(result.emptyBlocks,1);
+  assert.equal(result.reachesCheckpoint,true);assert.equal(result.checkpointIntegrity,JSON.parse(before).integrity);
+  assert.equal((await auditCheckpointHistory(p,policy,8,8,9,emptyAtNine(),emptyAtNine())).reachesCheckpoint,false);
+  assert.equal(await readFile(p,"utf8"),before);
+  for(const [a,b] of [[7,8],[10,9],[8,108],[8,11]])await assert.rejects(auditCheckpointHistory(p,policy,8,a,b,provider(),provider()),/range/i);
+  await assert.rejects(auditCheckpointHistory(p,{...policy,chainId:2},8,8,9,provider(),provider()),/authorization/);
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,10,provider(),provider()),/Historical evidence disagreement at block 9/);
+  assert.equal(await readFile(p,"utf8"),before);
+}));
+test("historical audit detects removed historical evidence with recomputed checksum",()=>fixture(async p=>{
+  for(let i=0;i<3;i++)await scanOnce(p,policy,8,provider(),provider());
+  const state=JSON.parse(await readFile(p,"utf8"));state.events.shift();
+  state.integrity=createHash("sha256").update(JSON.stringify([state.scope,state.height,state.blockHash,state.events])).digest("hex");
+  await writeFile(p,JSON.stringify(state));
+  const before=await readFile(p,"utf8");
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,10,provider(),provider()),/Historical evidence disagreement at block 8/);
+  assert.equal(await readFile(p,"utf8"),before);
+}));
+test("historical audit fails on parent divergence, provider mismatch, missing and changed snapshot",()=>fixture(async p=>{
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,9,provider(),provider()),/missing/);
+  for(let i=0;i<2;i++)await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8");
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,9,provider({wrongParent:true}),provider({wrongParent:true})),/Historical parent hash disagreement/);
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,9,provider({changed:true}),provider()),/Canonical block disagreement/);
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,9,provider({tip:7}),provider({tip:7})),/Finality/);
+  assert.equal(await readFile(p,"utf8"),before);
+  let changed=false;const base=provider();
+  const concurrent=async(method,params)=>{if(!changed){changed=true;await scanOnce(p,policy,8,provider(),provider());}return base(method,params);};
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,9,concurrent,provider()),/changed during historical audit/);
+  assert.equal(JSON.parse(await readFile(p,"utf8")).height,10);
 }));
