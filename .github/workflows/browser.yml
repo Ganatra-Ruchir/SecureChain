@@ -23,12 +23,12 @@ jobs:
       - working-directory: browser
         run: npm sbom --sbom-format cyclonedx --include=dev > browser-sbom.json
       - run: |
-          sha256sum frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs frontend/assistant-report.mjs frontend/review-knowledge.mjs browser/browser-sbom.json > console.sha256
+          sha256sum frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs frontend/assistant-report.mjs frontend/review-knowledge.mjs frontend/workspace.mjs frontend/cases.mjs browser/browser-sbom.json > console.sha256
           sha256sum --check console.sha256
       - name: Package tested console and dependency inventory
         id: bundle
         run: |
-          tar -czf console-evidence.tar.gz console.sha256 frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs frontend/assistant-report.mjs frontend/review-knowledge.mjs browser/browser-sbom.json browser/package-lock.json
+          tar -czf console-evidence.tar.gz console.sha256 frontend/index.html frontend/console.css frontend/console.mjs frontend/evidence.mjs frontend/anomaly.mjs frontend/explain.mjs frontend/assistant-report.mjs frontend/review-knowledge.mjs frontend/workspace.mjs frontend/cases.mjs browser/browser-sbom.json browser/package-lock.json
           printf 'sha256=%s\n' "$(sha256sum console-evidence.tar.gz | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

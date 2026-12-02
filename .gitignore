@@ -16,3 +16,9 @@ contract-checks/out/
 contract-checks/cache/
 contract-checks/fixture-audit.json
 contract-checks/local/
+
+# Private local security case ledgers and commands
+operations/local/
+*.local-workspace.json
+*.local-workspace.json.*
+*.local-command.json

@@ -1,0 +1,53 @@
+# Operations V2: local security case workspace
+
+Use Node.js 22 or newer and a trusted, private local directory. The ledger is independent of the session-only evidence review archive. Ingest only authorized monitoring checkpoints. The workspace is not an incident classifier or authenticated team service.
+
+```sh
+mkdir -m 700 -p operations/local
+node operations/local.mjs init operations/local/cases.local-workspace.json operations/local/initial.local-command.json
+node operations/local.mjs inspect operations/local/cases.local-workspace.json
+node operations/local.mjs anchor operations/local/cases.local-workspace.json
+# Independently retain the verified anchor JSON before applying a change.
+node operations/local.mjs apply operations/local/cases.local-workspace.json operations/local/change.local-command.json /trusted-offline/latest-anchor.json
+```
+
+The command JSON has exactly four properties: expectedHead (null for a new ledger, otherwise the head returned by inspect), actor (local operator label), type, and payload. Supported operations:
+
+| type | payload |
+| --- | --- |
+| ingest | Exact monitor checkpoint object, not a filename |
+| create | id, title, severity (low/medium/high/critical), evidence (array of evidence IDs) |
+| assign | id, owner |
+| link | id, evidence (array of additional evidence IDs) |
+| transition | id, to (investigating/resolved), reason |
+| note | id, note |
+
+Evidence IDs have the format chainId:txHash:logIndex. Cases must link actual imported evidence. Assign an owner before beginning investigation; resolve only from investigating with a reason; resolved cases may be reopened. Severity and status are operator assessments, not a confirmed incident or authenticated identity.
+
+The ledger has a hash-chained sequence, explicit expected head for concurrent edits, strict checkpoint prefix extension, a single-writer lock and atomic POSIX file replacement with fsync. Limits: 32 MiB local file, 2,000 operations, 1,000 cases, 100 evidence links per case. A lock left after a crash requires manual inspection; never clear a live writer's lock. File mode 0600 does not replace a trusted directory, OS access controls or backups. Hashes do not prevent intentional rewriting or rollback, and evidence prefixes do not independently prove chain ancestry.
+
+The browser case panel shares the same domain implementation. Import a real checkpoint, ingest it, select an evidence row, create a case, and assign/transition/note/link. Export the entire case ledger to retain session changes; import it in a fresh session or use it as the local CLI workspace file. Importing a case ledger does not automatically load the separate evidence review panel. Do not confuse exported case ledgers with event-review archives. Browser operations do not automatically write disk state or synchronize across tabs.
+
+Tests: node --test automation/operations.test.mjs; browser smoke covers creation, assignment, resolution, export and restore. No public server, database deployment, authentication, credentials, signing, transactions, or automatic remediation is provided.
+
+## Retained integrity anchors and non-destructive recovery
+
+Create an anchor from a validated nonempty ledger, then retain it in a separate trusted location (for example, offline media controlled by the operator). Keep the latest known-good anchor; an older anchor cannot detect removal of subsequent records.
+
+```sh
+node operations/local.mjs anchor operations/local/cases.local-workspace.json
+node operations/local.mjs verify operations/local/cases.local-workspace.json /trusted-offline/latest-anchor.json
+node operations/local.mjs recover operations/local/recovered.local-workspace.json operations/local/backup.local-workspace.json /trusted-offline/latest-anchor.json
+```
+
+The first command prints anchor JSON. Store it independently; do not overwrite the latest trusted anchor from an unverified ledger. Verify replays the complete ledger and checks the anchored revision, scope and record hash. Valid descendants are accepted, shorter histories and divergent anchored prefixes are rejected. This is neither authenticated time nor independent chain finality. It cannot detect rewriting after the retained revision or coordinated tampering with the anchor. The CLI requires an exact current-head anchor for every `apply`, checked under the writer lock before any mutation. `init` is explicit and exclusive; `inspect` and `apply` never treat a missing workspace as empty. After each successful write, independently retain the new head before another write. If the previous anchor matches only a prefix (including after a crash between commit and anchor retention), `verify` reports the revision difference; review the intervening operations before independently retaining a newer anchor. Do not advance the anchor merely to silence a warning. `inspect` is structural verification only; the browser remains session-only and does not enforce independently retained anchors. This is a breaking change to the local `apply` CLI and JavaScript API; callers must supply the anchor path.
+
+Recovery requires a validated backup and retained anchor, writes a **new** destination using an exclusive lock and atomic POSIX hard-link publication, and refuses to overwrite an existing destination. Keep the damaged original for investigation. Use a trusted private directory and a filesystem that supports hard links and directory fsync. A crash may leave a lock or temporary file; inspect these manually after confirming no writer is active. If directory sync fails after publication, treat the result as uncertain and verify the destination before retrying. This workflow does not claim automatic crash recovery, external timestamping or authenticated multi-user operations.
+
+## Cross-contract evidence triage and local operational context
+
+The browser workspace and CLI `inspect` share a derived correlation report. A group requires observed logs from at least two distinct contracts in the same chain and transaction. Same-block proximity or event type alone never creates a group. Groups with evidence not yet linked to any case appear first, then newest block first; this is a work queue, not a threat severity estimate. Each group shows the exact evidence IDs, contract addresses, event kinds and case linkage. Select a group to create a case or attach its missing evidence to a selected non-resolved case. Case ownership, priority and resolution remain operator decisions. Multiple cases may legitimately reference the same evidence.
+
+The report shows at most 100 groups and 100 logs per group, with full group counts and explicit completeness flags. The browser disables group actions for truncated groups. No network requests are introduced. The scope digest and imported event checksums are not independent proof of authorization, chain ancestry, or provider identity. Only import authorized checkpoints. Neither grouping nor case linkage proves a threat, causation, wallet ownership or attacker identity. This is deterministic correlation, not AI.
+
+The health section reports the ledger's local checkpoint-ingest timestamp, height and integrity; live provider status is explicitly unknown. The timestamp is not a chain observation timestamp and cannot certify data freshness. Actual monitoring telemetry and live validation remain separate work.

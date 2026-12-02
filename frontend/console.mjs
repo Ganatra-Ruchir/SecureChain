@@ -1,3 +1,4 @@
+import {setCaseCheckpoint,setCaseEvidence} from "./cases.mjs";
 import {inspectAssistantReport} from "./assistant-report.mjs";
 import {explainEvidence} from "./explain.mjs";
 import {learnAnomaly} from "./anomaly.mjs";
@@ -44,7 +45,7 @@ function render(){
   $("distribution-context").textContent=!state?"Import a checkpoint or explore a clearly labeled sample.":sample?"Synthetic example — not observed blockchain activity.":"Counts from the imported checkpoint only.";
 }
 function showDetail(e){
-  selected=e;resetAssistant();const current=reviews.get(evidenceId(e));
+  selected=e;setCaseEvidence(e,sample);resetAssistant();const current=reviews.get(evidenceId(e));
   $("detail").hidden=false;$("event-title").textContent=label(e.kind);
   $("event-meta").textContent="Chain "+e.chainId+" · Block "+e.blockNumber+" · Log "+e.logIndex+"\nContract "+e.contract+"\nBlock hash "+e.blockHash+"\nTransaction "+e.txHash+"\nTopics "+e.topics.join(", ")+"\nData "+e.data;
   const explanation=explainEvidence(e,{source:sample?"synthetic_sample":"imported_checkpoint"});
@@ -112,7 +113,7 @@ $("demo").addEventListener("click",async()=>{
     demo.integrity=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",bytes)),x=>x.toString(16).padStart(2,"0")).join("");
     const checked=await inspectCheckpoint(demo);
     if(token!==generation)return;
-    state=checked;sample=true;resetLearning();history=[];reviews.clear();revision++;page=0;selected=null;$("detail").hidden=true;
+    state=checked;sample=true;setCaseCheckpoint(state,true);resetLearning();history=[];reviews.clear();revision++;page=0;selected=null;$("detail").hidden=true;
     $("checkpoint").textContent="Sample block 1008";
     $("notice").textContent="SAMPLE WORKSPACE — synthetic records, not real blockchain events. Review export and restore disabled.";
     render();
@@ -126,7 +127,7 @@ $("file").addEventListener("change",async()=>{
     const imported=await inspectCheckpoint(JSON.parse(await file.text()));
     if(token!==generation)return;
     const carried=state&&!sample&&history.length?carryReview(state,imported,history):null;
-    state=imported;sample=false;resetLearning();reviews.clear();history=carried?.history??[];revision++;page=0;selected=null;$("detail").hidden=true;
+    state=imported;sample=false;setCaseCheckpoint(state);resetLearning();reviews.clear();history=carried?.history??[];revision++;page=0;selected=null;$("detail").hidden=true;
     if(carried)for(const [id,review] of carried.reviews)reviews.set(id,review);
     $("checkpoint").textContent="Checkpoint block "+state.height;
     $("notice").textContent=carried?"Review history retained against matching evidence prefix. Export a new archive. Block ancestry and provider provenance are not independently verified here.":"Checkpoint schema and checksum verified locally. Provider provenance is not independently verified by this console.";
@@ -143,7 +144,7 @@ $("transition").addEventListener("click",()=>{
   }catch(e){$("notice").textContent=e.message;}
 });
 $("close-detail").addEventListener("click",()=>{
-  const id=selected&&evidenceId(selected);selected=null;resetAssistant();$("detail").hidden=true;
+  const id=selected&&evidenceId(selected);selected=null;setCaseEvidence(null);resetAssistant();$("detail").hidden=true;
   const target=[...$("rows").querySelectorAll("button")].find(button=>button.dataset.evidenceId===id);
   (target??$("search")).focus();
 });
@@ -164,7 +165,7 @@ $("restore").addEventListener("change",async()=>{
     if(snapshot!==state||at!==revision)throw Error("Review changed while importing");
     history=result.history;revision++;reviews.clear();
     for(const [key,value] of result.reviews)reviews.set(key,value);
-    selected=null;$("detail").hidden=true;render();
+    selected=null;setCaseEvidence(null);$("detail").hidden=true;render();
     $("notice").textContent="Review archive restored; local checksum and evidence binding verified. Operator identity is not authenticated.";
   }catch(e){$("notice").textContent="Restore rejected: "+(e instanceof SyntaxError?"invalid JSON":e.message);}
   finally{$("restore").value="";}
