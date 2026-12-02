@@ -4,7 +4,7 @@ import {createServer} from "node:http";
 import {readFile} from "node:fs/promises";
 import {createHash} from "node:crypto";
 import assert from "node:assert/strict";
-const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"],["/explain.mjs","explain.mjs"],["/assistant-report.mjs","assistant-report.mjs"],["/review-knowledge.mjs","review-knowledge.mjs"],["/workspace.mjs","workspace.mjs"],["/cases.mjs","cases.mjs"]]);
+const assets=new Map([["/","index.html"],["/console.mjs","console.mjs"],["/evidence.mjs","evidence.mjs"],["/console.css","console.css"],["/anomaly.mjs","anomaly.mjs"],["/explain.mjs","explain.mjs"],["/assistant-report.mjs","assistant-report.mjs"],["/review-knowledge.mjs","review-knowledge.mjs"],["/workspace.mjs","workspace.mjs"],["/cases.mjs","cases.mjs"],["/health.mjs","health.mjs"]]);
 const mime={html:"text/html; charset=utf-8",mjs:"text/javascript; charset=utf-8",css:"text/css; charset=utf-8"};
 const server=createServer(async(req,res)=>{
   const file=assets.get(req.url);
@@ -268,6 +268,38 @@ try{
   assert.equal(await page.locator("#case-linked li").count(),2);
   assert.equal(await page.locator("#change-link").isDisabled(),true);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"mobile command centre overflows");
+  // Monitoring history is shared with the CLI, never treated as live provider status.
+  await page.reload();
+  const stamp="2026-12-02T00:00:00.000Z";
+  const healthBody={version:1,runId:"12345678-1234-4123-8123-123456789abc",cycles:2,records:[
+    {cycle:1,at:stamp,status:"scan_started"},
+    {cycle:1,at:stamp,status:"checkpoint_advanced",scope:checkpoint.scope,checkpointIntegrity:checkpoint.integrity,height:8,finalizedThrough:10,remainingReportedFinalizedBlocks:2,newEvents:1,totalEvents:1},
+    {cycle:2,at:stamp,status:"scan_started"}
+  ]};
+  const seal=v=>({...v,integrity:createHash("sha256").update(JSON.stringify(v)).digest("hex")});
+  const importHealth=async v=>page.locator("#health-file").setInputFiles({name:"history.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(v))});
+  await importHealth(seal(healthBody));
+  await page.waitForFunction(()=>document.getElementById("health-history-status").textContent.includes("Scan result missing"));
+  assert.equal(await page.locator("#health-advanced").innerText(),"1");
+  assert.equal(await page.locator("#health-checkpoint-match").innerText(),"No checkpoint selected");
+  await importFile(checkpoint);
+  await page.waitForFunction(()=>document.getElementById("health-checkpoint-match").textContent==="Matches recorded advance");
+  await page.locator("#case-actor").fill("Health reviewer");
+  await page.locator("#case-ingest").click();
+  await page.waitForFunction(()=>document.getElementById("health-ledger-match").textContent==="Matches recorded advance");
+  await importFile(advanced);
+  await page.waitForFunction(()=>document.getElementById("health-checkpoint-match").textContent==="Differs from recorded advance");
+  assert.equal(await page.locator("#health-ledger-match").innerText(),"Matches recorded advance");
+  const invalid=structuredClone(healthBody);invalid.records[1].remainingReportedFinalizedBlocks=0;
+  await importHealth(seal(invalid));
+  await page.waitForFunction(()=>document.getElementById("health-history-status").textContent.includes("rejected"));
+  assert.equal(await page.locator("#health-advanced").innerText(),"—");
+  assert.equal(await page.locator("#health-ledger-match").innerText(),"—");
+  await importHealth(seal(healthBody));
+  await page.waitForFunction(()=>document.getElementById("health-advanced").textContent==="1");
+  await page.locator("#health-clear").focus();await page.locator("#health-clear").press("Enter");
+  assert.equal(await page.locator("#health-advanced").innerText(),"—");
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"mobile health history overflows");
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"desktop page overflows");
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

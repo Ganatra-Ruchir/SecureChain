@@ -1,8 +1,10 @@
 import {emptyWorkspace,appendOperation,workspaceSummary,caseInvestigation} from "./workspace.mjs";
 import {evidenceId} from "./evidence.mjs";
+import {HEALTH_LIMIT,inspectHealthHistory,compareHealthCheckpoint} from "./health.mjs";
 const $=id=>document.getElementById(id),LIMIT=32*1024*1024;
 let ledger=emptyWorkspace(),summary=null,checkpoint=null,selectedEvidence=null,busy=false;
 let lens=null,lensGeneration=0,lensRunning=false;
+let healthReport=null,healthGeneration=0;
 const selectedCase=()=>summary?.cases.find(c=>c.id===$("case-select").value);
 const activeLead=()=>lens?.candidates.find(e=>e.id===$("lens-lead").value);
 function lensControls(){
@@ -30,7 +32,7 @@ const titleCase=s=>s.replaceAll("_"," ");
 const selectedGroup=()=>summary?.correlation.groups.find(g=>g.key===$("correlation-select").value);
 function missingGroupEvidence(c,g){return g?.complete&&c?g.evidence.map(e=>e.id).filter(id=>!c.evidence.includes(id)):[];}
 function controls(){
-  lensControls();changeControls();
+  lensControls();changeControls();renderHealthComparison();
   const provenance=summary?.checkpoint;
   $("command-provenance").textContent=provenance?"Ledger checkpoint block "+provenance.height+" · scope prefix "+provenance.scope.slice(0,12)+" · checksum prefix "+provenance.integrity.slice(0,12)+(checkpoint?(checkpoint.integrity===provenance.integrity?" · selected import matches ledger":" · selected import differs; not yet ingested"):" · no checkpoint selected"):"No checkpoint ingested.";
   $("command-provenance").title=provenance?"Scope "+provenance.scope+"; checksum "+provenance.integrity:"";
@@ -143,6 +145,37 @@ export function setCaseCheckpoint(value,isSample=false){
 export function setCaseEvidence(value,isSample=false){
   selectedEvidence=value&&!isSample?evidenceId(value):null;controls();
 }
+function renderHealthComparison(){
+  const labels={no_checkpoint:"No checkpoint selected",no_recorded_advance:"No recorded advance",matches_recorded_advance:"Matches recorded advance",differs_from_recorded_advance:"Differs from recorded advance"};
+  $("health-checkpoint-match").textContent=healthReport?labels[compareHealthCheckpoint(healthReport,checkpoint)]:"—";
+  $("health-ledger-match").textContent=healthReport?labels[compareHealthCheckpoint(healthReport,summary?.checkpoint)]:"—";
+}
+function renderHealth(){
+  const r=healthReport;
+  for(const [id,key] of [["health-started","started"],["health-advanced","advanced"],["health-waiting","waiting"],["health-planned","plannedCycles"]])
+    $(id).textContent=r?String(r[key]):"—";
+  const states={scan_stopped:"Scan stopped; review local monitor output.",scan_result_missing:"Scan result missing; checkpoint may already have advanced.",cycles_recorded:"All planned cycles recorded; live status unknown.",run_ended_or_not_finished:"Run ended or not finished; live status unknown."};
+  $("health-history-status").textContent=r?states[r.state]:"No monitoring history imported.";
+  const a=r?.latestAdvance;
+  $("health-coverage").textContent=a?"Recorded block "+a.height+" · minimum reported finalized height "+a.finalizedThrough+" · remaining reported finalized blocks "+a.remainingReportedFinalizedBlocks+" · local timestamp "+a.at:"No recorded checkpoint advance.";
+  renderHealthComparison();
+}
+$("health-file").addEventListener("change",async()=>{
+  const token=++healthGeneration,f=$("health-file").files[0];
+  healthReport=null;renderHealth();
+  if(!f)return;
+  $("health-history-status").textContent="Checking local history…";
+  try{
+    if(f.size>HEALTH_LIMIT)throw Error("History exceeds limit");
+    const result=await inspectHealthHistory(JSON.parse(await f.text()));
+    if(token!==healthGeneration)return;
+    healthReport=result;renderHealth();
+  }catch{
+    if(token!==healthGeneration)return;
+    healthReport=null;renderHealth();$("health-history-status").textContent="Monitoring history rejected; inspect local file.";
+  }finally{if(token===healthGeneration)$("health-file").value="";}
+});
+$("health-clear").addEventListener("click",()=>{healthGeneration++;healthReport=null;$("health-file").value="";renderHealth();});
 $("case-file").addEventListener("change",async()=>{
   const f=$("case-file").files[0];
   if(!f||busy||ledger.records.length)return;
