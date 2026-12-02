@@ -48,3 +48,18 @@ test("monitor config rejects special files without blocking or contacting provid
       e=>e.code===1&&!e.killed&&/Monitoring stopped/.test(e.stderr));
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("cancellation reaches active scan and prevents further cycles",async()=>{
+  const c=new AbortController();let calls=0;
+  await assert.rejects(runMonitor(config,{signal:c.signal,scan:async(...args)=>{
+    calls++;assert.equal(args.at(-1).signal,c.signal);
+    c.abort();args.at(-1).signal.throwIfAborted();
+  },delay:async()=>assert.fail("unexpected delay"),onResult:()=>assert.fail("unexpected result")}),{name:"AbortError"});
+  assert.equal(calls,1);
+});
+test("a completed publication is reported before stopping on cancellation",async()=>{
+  const c=new AbortController(),results=[];
+  await assert.rejects(runMonitor({...config,cycles:1},{signal:c.signal,
+    scan:async()=>{c.abort();return {height:8};},onResult:r=>results.push(r)}),{name:"AbortError"});
+  assert.deepEqual(results,[{height:8,status:"checkpoint_advanced"}]);
+});
