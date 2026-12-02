@@ -4,8 +4,11 @@ Use Node.js 22 or newer and a trusted, private local directory. The ledger is in
 
 ```sh
 mkdir -m 700 -p operations/local
+node operations/local.mjs init operations/local/cases.local-workspace.json operations/local/initial.local-command.json
 node operations/local.mjs inspect operations/local/cases.local-workspace.json
-node operations/local.mjs apply operations/local/cases.local-workspace.json operations/local/change.local-command.json
+node operations/local.mjs anchor operations/local/cases.local-workspace.json
+# Independently retain the verified anchor JSON before applying a change.
+node operations/local.mjs apply operations/local/cases.local-workspace.json operations/local/change.local-command.json /trusted-offline/latest-anchor.json
 ```
 
 The command JSON has exactly four properties: expectedHead (null for a new ledger, otherwise the head returned by inspect), actor (local operator label), type, and payload. Supported operations:
@@ -37,6 +40,6 @@ node operations/local.mjs verify operations/local/cases.local-workspace.json /tr
 node operations/local.mjs recover operations/local/recovered.local-workspace.json operations/local/backup.local-workspace.json /trusted-offline/latest-anchor.json
 ```
 
-The first command prints anchor JSON. Store it independently; do not overwrite the latest trusted anchor from an unverified ledger. Verify replays the complete ledger and checks the anchored revision, scope and record hash. Valid descendants are accepted, shorter histories and divergent anchored prefixes are rejected. This is neither authenticated time nor independent chain finality. It cannot detect rewriting after the retained revision or coordinated tampering with the anchor. Anchor verification is explicit, not automatically enforced by inspect or apply.
+The first command prints anchor JSON. Store it independently; do not overwrite the latest trusted anchor from an unverified ledger. Verify replays the complete ledger and checks the anchored revision, scope and record hash. Valid descendants are accepted, shorter histories and divergent anchored prefixes are rejected. This is neither authenticated time nor independent chain finality. It cannot detect rewriting after the retained revision or coordinated tampering with the anchor. The CLI requires an exact current-head anchor for every `apply`, checked under the writer lock before any mutation. `init` is explicit and exclusive; `inspect` and `apply` never treat a missing workspace as empty. After each successful write, independently retain the new head before another write. If the previous anchor matches only a prefix (including after a crash between commit and anchor retention), `verify` reports the revision difference; review the intervening operations before independently retaining a newer anchor. Do not advance the anchor merely to silence a warning. `inspect` is structural verification only; the browser remains session-only and does not enforce independently retained anchors. This is a breaking change to the local `apply` CLI and JavaScript API; callers must supply the anchor path.
 
 Recovery requires a validated backup and retained anchor, writes a **new** destination using an exclusive lock and atomic POSIX hard-link publication, and refuses to overwrite an existing destination. Keep the damaged original for investigation. Use a trusted private directory and a filesystem that supports hard links and directory fsync. A crash may leave a lock or temporary file; inspect these manually after confirming no writer is active. If directory sync fails after publication, treat the result as uncertain and verify the destination before retrying. This workflow does not claim automatic crash recovery, external timestamping or authenticated multi-user operations.
