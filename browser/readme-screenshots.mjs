@@ -3,7 +3,7 @@ import {chromium} from "playwright";
 import {createServer} from "node:http";
 import {readFile,mkdir} from "node:fs/promises";
 import {createHash} from "node:crypto";
-const assets=new Set(["index.html","console.css","console.mjs","evidence.mjs","anomaly.mjs","explain.mjs","assistant-report.mjs","review-knowledge.mjs","workspace.mjs","cases.mjs"]);
+const assets=new Set(["index.html","console.css","console.mjs","evidence.mjs","anomaly.mjs","explain.mjs","assistant-report.mjs","review-knowledge.mjs","workspace.mjs","cases.mjs","health.mjs"]);
 const server=createServer(async(req,res)=>{
   const file=req.url==="/"?"index.html":req.url.slice(1);
   if(req.method!=="GET"||!assets.has(file)){res.writeHead(404).end();return;}

@@ -49,3 +49,18 @@ test("history rejects corruption, rehashed invalid sequence, unsafe path and inv
   let called=false;await assert.rejects(runMonitor({...config,healthDirectory:join(dir,"missing")},{scan:async()=>{called=true;}}));
   assert.equal(called,false);
 }));
+
+test("shared health validator distinguishes selected checkpoint metadata and missing outcomes",async()=>{
+  const {inspectHealthHistory,compareHealthCheckpoint}=await import("../frontend/health.mjs");
+  await fixture(async dir=>{
+    const run=await createMonitorHealth(dir,2);
+    await run.record(1,"scan_started");await run.record(1,"checkpoint_advanced",result);await run.record(2,"scan_started");
+    const history=await read(run.path),summary=await inspectHealthHistory(history);
+    assert.equal(summary.state,"scan_result_missing");
+    assert.equal(compareHealthCheckpoint(summary,null),"no_checkpoint");
+    assert.equal(compareHealthCheckpoint(summary,cp),"matches_recorded_advance");
+    assert.equal(compareHealthCheckpoint(summary,{...cp,scope:"b".repeat(64)}),"differs_from_recorded_advance");
+    summary.latestAdvance.height=999;
+    assert.equal(history.records[1].height,8);
+  });
+});
