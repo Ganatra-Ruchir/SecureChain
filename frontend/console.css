@@ -22,3 +22,10 @@
 @media(max-width:540px){.investigation-toolbar{grid-template-columns:1fr;gap:10px}button,input,select{min-height:44px}.pager button{flex:1}.pager span{flex-basis:100%}}
 
 .case-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));align-items:end;gap:12px;margin:12px 0}.case-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:14px 0}.case-kpis>div{padding:14px;background:#f5f7fc;border:1px solid var(--line);border-radius:10px;color:var(--muted);font-size:12px}.case-kpis strong{display:block;font-size:28px;color:var(--ink);font-variant-numeric:tabular-nums}.case-selection{background:#edf1fa;border-radius:8px;padding:12px;overflow-wrap:anywhere}.case-selection p:last-child{font-size:12px;margin-top:5px}.case-picker{margin-top:16px}.case-actions{display:flex;gap:10px;flex-wrap:wrap}.case-actions button{white-space:normal}#case-create-form{max-width:none}#case-revision{font-size:12px;overflow-wrap:anywhere}@media(max-width:600px){.case-grid{grid-template-columns:1fr}.case-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.case-actions button{flex:1}}
+
+/* Transaction identifiers and action labels must not expand the mobile viewport. */
+#cases label{min-width:0}
+#cases select,#cases button{max-width:100%}
+#case-create-form button{white-space:normal;overflow-wrap:anywhere}
+#correlation-meta,#case-health{overflow-wrap:anywhere}
+@media(max-width:600px){#case-create-form button{display:block;width:100%;margin-top:8px}#cases .case-actions button{min-width:0;overflow-wrap:anywhere}}
