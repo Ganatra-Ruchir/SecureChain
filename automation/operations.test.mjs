@@ -5,7 +5,7 @@ import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {emptyWorkspace,appendOperation,replayWorkspace,workspaceSummary} from "../operations/workspace.mjs";
-import {inspectWorkspaceFile,initializeWorkspaceFile,executeWorkspaceFile,workspaceAnchor,verifyWorkspaceAnchor,anchorWorkspaceFile,verifyWorkspaceFile,recoverWorkspaceFile} from "../operations/local.mjs";
+import {inspectWorkspaceFile,initializeWorkspaceFile,executeWorkspaceFile,workspaceAnchor,verifyWorkspaceAnchor,anchorWorkspaceFile,verifyWorkspaceFile,recoverWorkspaceFile,buildCaseReport,verifyCaseReport,reportWorkspaceFile} from "../operations/local.mjs";
 import {evidenceId} from "../frontend/evidence.mjs";
 const h=n=>"0x"+n.toString(16).padStart(64,"0"),time="2026-12-02T00:00:00.000Z";
 const event=n=>({chainId:1,contract:"0x"+"a".repeat(40),txHash:h(100+n),logIndex:0,kind:"contract_paused",blockNumber:n,blockHash:h(n),topics:[h(42)],data:"0x",finalized:true});
@@ -188,4 +188,44 @@ test("correlation caps results without presenting truncated evidence as complete
   const g=large.correlation.groups[0];
   assert.equal(g.eventCount,101);assert.equal(g.evidence.length,100);assert.equal(g.complete,false);
   await assert.rejects(append(l,"create",{...create,evidence:many.map(evidenceId)}),/unique imported evidence/);
+});
+
+test("anchored private case report omits free text, raw log data and actor identities",async()=>{
+  const e={...event(1),data:"0xdeadbeef"};
+  let l=await append(emptyWorkspace(),"ingest",checkpoint([e],1));
+  const older=await workspaceAnchor(l);
+  l=await appendOperation(l,{expectedHead:l.head,type:"create",actor:"PRIVATE_ACTOR",payload:{...create,title:"PRIVATE_TITLE"}},time);
+  l=await append(l,"assign",{id:"case-1",owner:"PRIVATE_OWNER"});
+  l=await append(l,"note",{id:"case-1",note:"PRIVATE_NOTE"});
+  const anchor=await workspaceAnchor(l),report=await buildCaseReport(l,anchor);
+  assert.equal(report.revision,4);assert.equal(report.cases[0].ownerAssigned,true);
+  assert.equal(report.cases[0].evidence[0].id,evidenceId(e));
+  assert.equal(report.cases[0].evidence[0].blockHash,e.blockHash);
+  assert.equal(report.cases[0].evidence[0].kind,e.kind);
+  const serialized=JSON.stringify(report);
+  for(const secret of ["PRIVATE_ACTOR","PRIVATE_TITLE","PRIVATE_OWNER","PRIVATE_NOTE","deadbeef","local operator"])assert.equal(serialized.includes(secret),false);
+  assert.equal(Object.hasOwn(report.cases[0].evidence[0],"topics"),false);
+  assert.equal((await verifyCaseReport(report,l,anchor)).status,"matches_anchored_workspace");
+  await assert.rejects(buildCaseReport(l,older),/exact current-head/);
+  const modified=structuredClone(report);modified.cases[0].priority="critical";
+  await assert.rejects(verifyCaseReport(modified,l,anchor),/differs/);
+  const altered={...report,integrity:"0".repeat(64)};
+  await assert.rejects(verifyCaseReport(altered,l,anchor),/differs/);
+});
+test("report output is exclusive and cannot overwrite the ledger, anchor or existing report",async()=>{
+  const dir=await mkdtemp(join(tmpdir(),"securechain-report-")),path=join(dir,"ledger.json"),anchorPath=join(dir,"anchor.json"),out=join(dir,"report.json");
+  try{
+    const l=await append(await seeded(),"create",create);
+    await writeFile(path,JSON.stringify(l));await writeFile(anchorPath,JSON.stringify(await workspaceAnchor(l)));
+    const before=await readFile(path,"utf8"),anchorBefore=await readFile(anchorPath,"utf8");
+    await assert.rejects(reportWorkspaceFile(path,anchorPath,path),{code:"EEXIST"});
+    await assert.rejects(reportWorkspaceFile(path,anchorPath,anchorPath),{code:"EEXIST"});
+    const result=await reportWorkspaceFile(path,anchorPath,out);
+    const report=JSON.parse(await readFile(out,"utf8"));
+    assert.equal(result.integrity,report.integrity);
+    assert.equal((await verifyCaseReport(report,l,JSON.parse(anchorBefore))).revision,2);
+    await assert.rejects(reportWorkspaceFile(path,anchorPath,out),{code:"EEXIST"});
+    assert.equal(await readFile(path,"utf8"),before);assert.equal(await readFile(anchorPath,"utf8"),anchorBefore);
+    assert.equal(JSON.parse(await readFile(out,"utf8")).integrity,result.integrity);
+  }finally{await rm(dir,{recursive:true,force:true});}
 });
