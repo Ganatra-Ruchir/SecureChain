@@ -229,3 +229,21 @@ test("report output is exclusive and cannot overwrite the ledger, anchor or exis
     assert.equal(JSON.parse(await readFile(out,"utf8")).integrity,result.integrity);
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("local workspace input refuses symlinks, directories and named pipes without blocking",async()=>{
+  const {symlink}=await import("node:fs/promises");
+  const {execFile}=await import("node:child_process"),{promisify}=await import("node:util");
+  const run=promisify(execFile);
+  const dir=await mkdtemp(join(tmpdir(),"securechain-special-file-")),path=join(dir,"ledger.json"),alias=join(dir,"alias.json"),pipe=join(dir,"pipe");
+  try{
+    const l=await seeded();await writeFile(path,JSON.stringify(l));
+    await symlink(path,alias);
+    await assert.rejects(inspectWorkspaceFile(alias),{code:"ELOOP"});
+    await assert.rejects(inspectWorkspaceFile(dir),/Invalid local input size/);
+    await run("mkfifo",[pipe]);
+    const {fileURLToPath}=await import("node:url");
+    const cli=fileURLToPath(new URL("../operations/local.mjs",import.meta.url));
+    await assert.rejects(run(process.execPath,[cli,"inspect",pipe],{timeout:3000}),e=>e.code===1&&!e.killed&&/Invalid local input size/.test(e.stderr));
+    assert.equal((await inspectWorkspaceFile(path)).revision,1);
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
