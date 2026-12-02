@@ -29,21 +29,39 @@ function scope(policy) {
   }
   return {chainId: policy.chainId, contracts, events};
 }
-async function read(provider, method, params) {
-  // At most two attempts, each with an abort signal and bounded caller wait.
+async function read(provider, method, params, signal) {
+  // Caller cancellation is terminal; timeout/transient failures may retry once.
   for (let attempt = 0; attempt < 2; attempt++) {
+    signal?.throwIfAborted();
     const controller = new AbortController();
-    let timer;
+    let timer, abort;
     try {
-      return await Promise.race([
-        Promise.resolve().then(() => provider(method, params, controller.signal)),
+      const cancelled = new Promise((_, reject) => {
+        abort = () => { controller.abort(); reject(signal.reason); };
+        if (signal) {
+          signal.addEventListener("abort", abort, {once:true});
+          if (signal.aborted) abort();
+        }
+      });
+      const result = await Promise.race([
+        cancelled,
+        Promise.resolve().then(() => {
+          signal?.throwIfAborted();
+          return provider(method, params, controller.signal);
+        }),
         new Promise((_, reject) => {timer = setTimeout(() => {
           controller.abort(); reject(new Error("RPC timeout"));
         }, 5000);})
       ]);
+      signal?.throwIfAborted();
+      return result;
     } catch {
+      signal?.throwIfAborted();
       if (attempt === 1) throw new Error("Read-only RPC unavailable");
-    } finally { clearTimeout(timer); }
+    } finally {
+      clearTimeout(timer);
+      if (signal && abort) signal.removeEventListener("abort", abort);
+    }
   }
 }
 function block(raw) {
@@ -73,12 +91,13 @@ export class FinalityPending extends Error {
   constructor(height,finalizedThrough){super("Finality pending for requested block");this.name="FinalityPending";this.height=height;
     if(Number.isSafeInteger(finalizedThrough)&&finalizedThrough>=0&&finalizedThrough<height)this.finalizedThrough=finalizedThrough;}
 }
-export async function verifyBlock(policy, height, primary, witness) {
+export async function verifyBlock(policy, height, primary, witness, {signal} = {}) {
+  signal?.throwIfAborted();
   const s = scope(policy);
   if (!Number.isSafeInteger(height) || height < 0 || typeof primary !== "function" ||
       typeof witness !== "function" || primary === witness) throw new Error("Invalid verification request");
   const providers = [primary, witness];
-  const pair = (method, params) => Promise.all(providers.map(p => read(p, method, params)));
+  const pair = (method, params) => Promise.all(providers.map(p => read(p, method, params, signal)));
   if ((await pair("eth_chainId", [])).some(v => number(v) !== s.chainId))
     throw new Error("Chain ID mismatch");
   const tips = (await pair("eth_getBlockByNumber", ["finalized", false])).map(block);
@@ -95,6 +114,7 @@ export async function verifyBlock(policy, height, primary, witness) {
   const filter = {blockHash:target.hash, address:s.contracts, topics:[[...s.events.keys()]]};
   const logs = (await pair("eth_getLogs", [filter])).map(l => normalize(l,s,target));
   if (JSON.stringify(logs[0]) !== JSON.stringify(logs[1])) throw new Error("Provider log disagreement");
+  signal?.throwIfAborted();
   return {source:"two_provider_agreement_not_consensus_proof", chainId:s.chainId,
     blockNumber:height, blockHash:target.hash, parentHash:target.parentHash, events:logs[0],
     finalizedThrough};
