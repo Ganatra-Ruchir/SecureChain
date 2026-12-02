@@ -31,13 +31,14 @@ async function save(path,state){
   const data=JSON.stringify(state);
   if(Buffer.byteLength(data)>MAX_BYTES)throw new Error("Checkpoint capacity reached");
   const tmp=path+"."+randomUUID()+".tmp";
+  let created=false;
   try{
-    const f=await open(tmp,"wx",0o600);
+    const f=await open(tmp,"wx",0o600);created=true;
     try{await f.writeFile(data);await f.sync();}finally{await f.close();}
     await rename(tmp,path);
     const dir=await open(dirname(path),"r");
     try{await dir.sync();}finally{await dir.close();}
-  }finally{await unlink(tmp).catch(e=>{if(e.code!=="ENOENT")throw e;});}
+  }finally{if(created)await unlink(tmp).catch(e=>{if(e.code!=="ENOENT")throw e;});}
 }
 async function validate(state,fp,startHeight,policy){
   if(state?.version!==1||state.scope!==fp||!Number.isSafeInteger(state.height)||

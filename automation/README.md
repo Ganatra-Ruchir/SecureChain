@@ -47,3 +47,7 @@ node automation/health.mjs operations/local/monitor-RUN.local-health.json operat
 ```
 
 The inspector validates schema, sequence and checksum; comparison is against local checkpoint content, not an authenticated source. Recomputed checksums and deleted or rolled-back histories are possible without external retention. All timestamps are local; live status remains unknown. Only explicitly configured monitoring is performed. Do not share private checkpoint or health artifacts publicly.
+
+## Recovery and capacity regression evidence
+
+The synthetic recovery/stress suite kills a real scanner subprocess while it holds its writer lock, checks that the saved checkpoint remains unchanged, and confirms a subsequent writer fails closed until a test-owned stale lock is explicitly removed. It also tests the 50,000-event limit and 2,000-record workspace limit with elapsed-time diagnostics. Run `node --test automation/recovery-stress.test.mjs` on supported POSIX systems. This does not simulate power loss during filesystem publication, establish production throughput or authorize deleting a lock without confirming its owner has exited.
