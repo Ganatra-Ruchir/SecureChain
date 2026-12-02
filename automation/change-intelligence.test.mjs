@@ -1,0 +1,46 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {createHash} from "node:crypto";
+import {emptyWorkspace,appendOperation,workspaceSummary} from "../frontend/workspace.mjs";
+import {evidenceId} from "../frontend/evidence.mjs";
+const h=n=>"0x"+n.toString(16).padStart(64,"0"),addr=n=>"0x"+n.toString(16).padStart(40,"0"),at="2026-12-02T00:00:00.000Z";
+const ev=(block,tx,log=0,contract=1)=>({chainId:1,contract:addr(contract),txHash:h(tx),logIndex:log,kind:"contract_upgraded",blockNumber:block,blockHash:h(block),topics:[h(42)],data:"0x",finalized:true});
+function cp(events,height){const p={version:1,scope:"a".repeat(64),height,blockHash:h(height),events};p.integrity=createHash("sha256").update(JSON.stringify([p.scope,p.height,p.blockHash,p.events])).digest("hex");return p;}
+const add=(l,type,payload)=>appendOperation(l,{expectedHead:l.head,type,actor:"reviewer",payload},at);
+const initial=ev(10,10);
+const plan=(id,tx,fromHeight=11,toHeight=13)=>({id,chainId:1,contract:addr(1),kind:"contract_upgraded",txHash:h(tx),fromHeight,toHeight});
+test("change expectations match exact future observations and do not rewrite historical classifications",async()=>{
+  let l=await add(emptyWorkspace(),"ingest",cp([initial],10));
+  await assert.rejects(add(l,"register_change",plan("past",10,10,11)),/retrospective/);
+  await assert.rejects(add(l,"register_change",{...plan("bad-chain",30),chainId:2}),/chain differs/);
+  await assert.rejects(add(l,"register_change",plan("wide",30,11,267)),/excessive/);
+  l=await add(l,"register_change",plan("release",30));
+  await assert.rejects(add(l,"register_change",plan("duplicate",30)),/duplicate/);
+  const expected=ev(11,30),different=ev(12,31),wrongContract=ev(11,30,1,2);
+  l=await add(l,"ingest",cp([initial,expected,wrongContract,different],12));
+  const r=(await workspaceSummary(l)).changes;
+  assert.deepEqual(r.counts,{declared_match:1,review_required:3});
+  assert.equal(r.plans[0].status,"observed_match");
+  assert.equal(r.plans[0].registeredHeight,10);
+  assert.deepEqual(new Set(r.reviewQueue.map(x=>x.id)),new Set([initial,wrongContract,different].map(evidenceId)));
+  await assert.rejects(add(l,"cancel_change",{id:"release"}),/pending/);
+  l=await add(l,"create",{id:"case-review",title:"Review observation",severity:"medium",evidence:[evidenceId(different)]});
+  const next=(await workspaceSummary(l)).changes;
+  assert.equal(next.reviewQueue.find(x=>x.id===evidenceId(different)).linkedToCase,true);
+  const bad=structuredClone(l);bad.records[1].payload.txHash=h(99);
+  await assert.rejects(workspaceSummary(bad),/checksum mismatch/);
+});
+test("ambiguous multiple matches, cancelled plans and elapsed windows remain reviewable",async()=>{
+  let l=await add(emptyWorkspace(),"ingest",cp([initial],10));
+  for(const p of [plan("multi",40),plan("cancelled",41),plan("elapsed",42,11,11)])l=await add(l,"register_change",p);
+  l=await add(l,"cancel_change",{id:"cancelled"});
+  const events=[initial,ev(11,40),ev(11,40,1),ev(12,41),ev(13,42)];
+  l=await add(l,"ingest",cp(events,13));
+  const r=(await workspaceSummary(l)).changes;
+  assert.deepEqual(r.planCounts,{pending:0,observed_match:0,ambiguous:1,window_elapsed:1,cancelled:1});
+  assert.equal(r.counts.declared_match,0);
+  assert.equal(r.reviewQueue.filter(x=>x.reason==="multiple_matching_logs").length,2);
+  assert.equal(r.reviewQueue.filter(x=>x.reason==="outside_active_expectation").length,2);
+  assert.equal(r.plans.find(x=>x.id==="multi").observedCount,2);
+  assert.equal(r.reviewCount,5);
+});
