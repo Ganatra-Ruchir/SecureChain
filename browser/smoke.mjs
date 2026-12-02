@@ -45,6 +45,13 @@ try{
   assert.equal(await page.locator("#export").isDisabled(),true);
   assert.equal(await page.locator("#restore").isDisabled(),true);
   assert.equal(await page.locator("#ownership-count").innerText(),"4");
+  assert.equal(await page.locator("#event-ring-value").innerText(),"9");
+  assert.equal(await page.locator("#review-ring-value").innerText(),"9");
+  assert.equal(await page.locator("#event-ring .ring-segment").count(),3);
+  assert.equal(await page.locator("#contract-chart progress").count(),3);
+  assert.equal(await page.locator("#block-chart rect").count(),9);
+  assert.equal(await page.locator("#case-ring-value").innerText(),"—");
+  assert.equal(await page.locator(".entry-doors").isVisible(),false);
   assert.equal(await page.locator("#train").isDisabled(),true);
   const hash="0x"+"a".repeat(64),contract="0x"+"b".repeat(40);
   const event={chainId:1,contract,txHash:hash,logIndex:0,kind:"contract_paused",blockNumber:8,blockHash:hash,topics:[hash],data:"0x",finalized:true};
@@ -296,6 +303,7 @@ try{
   await importHealth(seal(healthBody));
   await page.waitForFunction(()=>document.getElementById("health-history-status").textContent.includes("Scan result missing"));
   assert.equal(await page.locator("#health-advanced").innerText(),"1");
+  assert.equal(await page.locator("#monitor-ring-value").innerText(),"2");
   assert.equal(await page.locator("#health-checkpoint-match").innerText(),"No checkpoint selected");
   await importFile(checkpoint);
   await page.waitForFunction(()=>document.getElementById("health-checkpoint-match").textContent==="Matches recorded advance");
@@ -310,6 +318,7 @@ try{
   await page.waitForFunction(()=>document.getElementById("health-history-status").textContent.includes("rejected"));
   assert.equal(await page.locator("#health-advanced").innerText(),"—");
   assert.equal(await page.locator("#health-ledger-match").innerText(),"—");
+  assert.equal(await page.locator("#monitor-ring-value").innerText(),"—");
   await importHealth(seal(healthBody));
   await page.waitForFunction(()=>document.getElementById("health-advanced").textContent==="1");
   await page.locator("#health-clear").focus();await page.locator("#health-clear").press("Enter");
