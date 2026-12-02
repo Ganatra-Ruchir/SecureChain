@@ -5,6 +5,36 @@ const $=id=>document.getElementById(id),LIMIT=32*1024*1024;
 let ledger=emptyWorkspace(),summary=null,checkpoint=null,selectedEvidence=null,busy=false;
 let lens=null,lensGeneration=0,lensRunning=false;
 let healthReport=null,healthGeneration=0;
+
+const chartTones=["tone-amber","tone-steel","tone-silver","tone-rust"];
+const svgEl=(tag,attrs)=>{const node=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))node.setAttribute(k,String(v));return node;};
+export function renderRing(id,items,known){
+  const root=$(id),total=items.reduce((sum,x)=>sum+x[1],0),signature=JSON.stringify([known,items]);
+  if(root.dataset.signature===signature)return;
+  root.dataset.signature=signature;
+  const rotor=svgEl("g",{class:"ring-rotor"});root.querySelector(".ring-rotor").replaceWith(rotor);
+  let offset=0;
+  if(known&&total)items.forEach(([name,count],i)=>{
+    if(!count)return;
+    const portion=count/total*100;
+    rotor.append(svgEl("circle",{cx:68,cy:68,r:48,pathLength:100,"stroke-dasharray":portion+" "+(100-portion),"stroke-dashoffset":-offset,class:"ring-segment "+chartTones[i%4]}));offset+=portion;
+  });
+  $(id+"-value").textContent=known?String(total):"—";
+  root.setAttribute("aria-label",known?items.map(([name,count])=>name+": "+count).join(", "):"No data imported");
+}
+export function renderChartLegend(id,items,known){
+  const box=$(id);box.replaceChildren();
+  items.forEach(([name,count],i)=>{const row=document.createElement("div"),dot=document.createElement("span"),label=document.createElement("span"),value=document.createElement("strong");
+    dot.className="chart-dot "+chartTones[i%4];label.textContent=name;value.textContent=known?String(count):"—";row.append(dot,label,value);box.append(row);
+  });
+}
+export function renderChartBars(id,items,known){
+  const box=$(id);box.replaceChildren();
+  if(!known||!items.length){const empty=document.createElement("p");empty.className="caption";empty.textContent=known?"No records":"Import data to view distribution";box.append(empty);return;}
+  const max=Math.max(1,...items.map(x=>x[1]));
+  items.forEach(([name,count],i)=>{const row=document.createElement("div"),label=document.createElement("div"),n=document.createElement("span"),value=document.createElement("strong"),bar=document.createElement("progress");n.textContent=name;value.textContent=String(count);label.append(n,value);bar.max=max;bar.value=count;bar.setAttribute("aria-label",name);bar.className=chartTones[i%4];row.append(label,bar);box.append(row);});
+}
+
 const selectedCase=()=>summary?.cases.find(c=>c.id===$("case-select").value);
 const activeLead=()=>lens?.candidates.find(e=>e.id===$("lens-lead").value);
 function lensControls(){
@@ -70,6 +100,10 @@ function render(){
   if(correlation?.groups.some(g=>g.key===prior))$("correlation-select").value=prior;
   $("correlation-count").textContent=correlation?"Showing "+correlation.shownGroups+" of "+correlation.totalGroups+" cross-contract groups":"No ledger imported.";
   $("case-health").textContent=health?.lastLocalIngestAt?"Local ingest: "+health.lastLocalIngestAt+" · block "+health.checkpointHeight+" · live provider status unknown":"No checkpoint ingested; live provider status unknown.";
+  const states=[["Open",summary?.counts.open??0],["Investigating",summary?.counts.investigating??0],["Resolved",summary?.counts.resolved??0]];
+  renderRing("case-ring",states,!!summary);renderChartLegend("case-legend",states,!!summary);
+  const priorities=["low","medium","high","critical"].map(k=>[k[0].toUpperCase()+k.slice(1),summary?.cases.filter(c=>c.severity===k).length??0]);
+  renderChartBars("priority-chart",priorities,!!summary);
   renderChanges();renderGroup();showSelected();
 }
 const currentPlan=()=>summary?.changes.plans.find(p=>p.id===$("change-plan").value);
@@ -158,6 +192,9 @@ function renderHealth(){
   $("health-history-status").textContent=r?states[r.state]:"No monitoring history imported.";
   const a=r?.latestAdvance;
   $("health-coverage").textContent=a?"Recorded block "+a.height+" · minimum reported finalized height "+a.finalizedThrough+" · remaining reported finalized blocks "+a.remainingReportedFinalizedBlocks+" · local timestamp "+a.at:"No recorded checkpoint advance.";
+  const outcomes=[["Advanced",r?.advanced??0],["Waiting",r?.waiting??0],["Other started",r?Math.max(0,r.started-r.advanced-r.waiting):0],["Not started",r?Math.max(0,r.plannedCycles-r.started):0]];
+  renderRing("monitor-ring",outcomes,!!r);renderChartLegend("monitor-legend",outcomes,!!r);
+  $("monitor-chart-note").textContent=r?(a?"Recorded block "+a.height+" · finalized gap "+a.remainingReportedFinalizedBlocks+" · live status unknown.":"No recorded advance · live status unknown."):"No history imported. Live status unknown.";
   renderHealthComparison();
 }
 $("health-file").addEventListener("change",async()=>{
@@ -258,3 +295,4 @@ $("case-export").addEventListener("click",()=>{
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 });
 render();
+renderHealth();

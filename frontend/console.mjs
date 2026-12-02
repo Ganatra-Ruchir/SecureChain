@@ -1,4 +1,4 @@
-import {setCaseCheckpoint,setCaseEvidence} from "./cases.mjs";
+import {setCaseCheckpoint,setCaseEvidence,renderRing,renderChartLegend,renderChartBars} from "./cases.mjs";
 import {inspectAssistantReport} from "./assistant-report.mjs";
 import {explainEvidence} from "./explain.mjs";
 import {learnAnomaly} from "./anomaly.mjs";
@@ -42,6 +42,24 @@ function render(){
     $(id+"-count").textContent=state?String(totals[key]):"—";
     $(id+"-bar").max=Math.max(1,events.length);$(id+"-bar").value=totals[key];
   }
+  renderRing("event-ring",[["Ownership",totals.ownership_changed],["Pause",totals.contract_paused],["Upgrade",totals.contract_upgraded]],!!state);
+  const statuses=[["Requires review",summary.review_required],["Investigating",summary.investigating],["Resolved",summary.resolved]];
+  renderRing("review-ring",statuses,!!state);renderChartLegend("review-legend",statuses,!!state);
+  const contracts=new Map(),blocks=new Map();
+  for(const e of events){contracts.set(e.contract,(contracts.get(e.contract)??0)+1);blocks.set(e.blockNumber,(blocks.get(e.blockNumber)??0)+1);}
+  const ranked=[...contracts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,5).map(([k,v])=>[k.slice(0,8)+"…"+k.slice(-5),v]);
+  renderChartBars("contract-chart",ranked,!!state);
+  const graph=$("block-chart");graph.replaceChildren();
+  const ordered=[...blocks].sort((a,b)=>a[0]-b[0]).slice(-12),max=Math.max(1,...ordered.map(x=>x[1]));
+  const draw=(tag,attrs,content)=>{const n=document.createElementNS("http://www.w3.org/2000/svg",tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));if(content!==undefined)n.textContent=content;graph.append(n);};
+  const width=ordered.length?336/ordered.length:28;
+  if(ordered.length)draw("path",{d:"M12 88H348",class:"chart-axis"});
+  ordered.forEach(([block,count],i)=>{const height=count/max*65,x=12+i*width+width*.16;
+    draw("rect",{x,y:88-height,width:width*.68,height,rx:2,class:"block-bar"});draw("text",{x:x+width*.34,y:82-height,"text-anchor":"middle",class:"block-label"},count);
+    if(i===0||i===ordered.length-1)draw("text",{x:Math.max(38,Math.min(322,x+width*.34)),y:104,"text-anchor":"middle",class:"block-label"},block);
+  });
+  graph.setAttribute("aria-label",ordered.length?ordered.map(([b,n])=>"Block "+b+": "+n).join(", "):"No observed blocks");
+  $("block-chart-caption").textContent=ordered.length?"Latest "+ordered.length+" observed blocks · "+(sample?"synthetic sample":"imported evidence"):"No observed blocks.";
   $("distribution-context").textContent=!state?"Import a checkpoint or explore a clearly labeled sample.":sample?"Synthetic example — not observed blockchain activity.":"Counts from the imported checkpoint only.";
 }
 function showDetail(e){
@@ -117,7 +135,7 @@ $("demo").addEventListener("click",async()=>{
     $("checkpoint").textContent="Sample block 1008";
     $("notice").textContent="SAMPLE WORKSPACE — synthetic records, not real blockchain events. Review export and restore disabled.";
     render();
-    $("evidence").scrollIntoView({behavior:"auto",block:"start"});
+    $("main").scrollIntoView({behavior:"auto",block:"start"});
   }catch(e){if(token===generation)$("notice").textContent="Sample unavailable: "+e.message;}
 });
 $("file").addEventListener("change",async()=>{
@@ -176,3 +194,8 @@ $("policy-form").addEventListener("submit",e=>{
   catch(err){$("policy-result").textContent=err.message;}
 });
 render();
+
+const preference=matchMedia("(prefers-reduced-motion: reduce)"),motionButton=$("motion-toggle");let manuallyOff=false;
+function updateMotion(){const off=manuallyOff||preference.matches;document.body.classList.toggle("motion-off",off);motionButton.setAttribute("aria-pressed",String(off));motionButton.textContent=off?"Motion off":"Motion on";motionButton.disabled=preference.matches;}
+motionButton.addEventListener("click",()=>{manuallyOff=!manuallyOff;updateMotion();});
+preference.addEventListener("change",updateMotion);updateMotion();
