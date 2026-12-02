@@ -1,0 +1,20 @@
+{
+  "checkpoint": "operations/local/state.json",
+  "startHeight": 1000,
+  "primary": "https://primary.example.invalid",
+  "witness": "https://witness.example.invalid",
+  "cycles": 3,
+  "intervalMs": 15000,
+  "policy": {
+    "chainId": 1,
+    "contracts": [
+      "0x0000000000000000000000000000000000000000"
+    ],
+    "events": [
+      {
+        "kind": "ownership_changed",
+        "topic": "0x0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    ]
+  }
+}
