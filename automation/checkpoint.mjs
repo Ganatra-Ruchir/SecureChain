@@ -1,5 +1,6 @@
 import {open, rename, unlink} from "node:fs/promises";
 import {dirname} from "node:path";
+import {constants} from "node:fs";
 import {createHash, randomUUID} from "node:crypto";
 import {verifyBlock,FinalityPending} from "./finality.mjs";
 import {inspectCheckpoint} from "../frontend/evidence.mjs";
@@ -13,14 +14,16 @@ function fingerprint(policy,startHeight){
 }
 async function load(path){
   let f;
-  try{f=await open(path,"r");}catch(e){if(e.code==="ENOENT")return null;throw e;}
+  try{f=await open(path,constants.O_RDONLY|constants.O_NONBLOCK|constants.O_NOFOLLOW);}catch(e){if(e.code==="ENOENT")return null;throw e;}
   try{
     const stat=await f.stat();
-    if(!stat.isFile()||stat.size>MAX_BYTES)throw new Error("Invalid checkpoint size");
+    if(!stat.isFile()||stat.size<1||stat.size>MAX_BYTES)throw new Error("Invalid checkpoint size");
     const buf=Buffer.alloc(stat.size+1);
     let n=0;
     while(n<buf.length){const {bytesRead}=await f.read(buf,n,buf.length-n,null);if(!bytesRead)break;n+=bytesRead;}
-    if(n!==stat.size)throw new Error("Checkpoint changed during read");
+    const after=await f.stat();
+    if(n!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||after.ctimeMs!==stat.ctimeMs)
+      throw new Error("Checkpoint changed during read");
     return JSON.parse(buf.subarray(0,n).toString("utf8"));
   }finally{await f.close();}
 }
@@ -83,7 +86,9 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
     await validate(state,fp,startHeight,policy);
     await save(path,state);
     return {height,blockHash:state.blockHash,newEvents:next.events.length,totalEvents:events.length,
-      source:next.source};
+      source:next.source,scope:state.scope,checkpointIntegrity:state.integrity,
+      finalizedThrough:next.finalizedThrough,remainingReportedFinalizedBlocks:next.finalizedThrough-height,
+      coverageLimitation:"Minimum reported finalized height at verification; not consensus proof, live health or coverage outside the configured scope."};
   }finally{try{await lock.close();}finally{await unlink(lockPath);}}
 }
 

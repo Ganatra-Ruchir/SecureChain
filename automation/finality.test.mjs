@@ -71,3 +71,10 @@ test("rejects divergent parent hashes even when the block hash agrees",async()=>
   const result=await verifyBlock(policy,8,provider().rpc,provider().rpc);
   assert.equal(result.parentHash,txHash);
 });
+
+test("reported finalized horizon is conservative and waiting retains the observed minimum",async()=>{
+  const result=await verifyBlock(policy,8,provider({tip:"0xb"}).rpc,provider({tip:"0x9"}).rpc);
+  assert.equal(result.finalizedThrough,9);
+  await assert.rejects(verifyBlock(policy,8,provider({tip:"0x6"}).rpc,provider({tip:"0x7"}).rpc),
+    e=>e instanceof FinalityPending&&e.height===8&&e.finalizedThrough===6);
+});

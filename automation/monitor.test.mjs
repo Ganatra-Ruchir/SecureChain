@@ -25,3 +25,26 @@ test("waits on genuine no-work finality condition without reporting advance",asy
   assert.deepEqual(result,{completed:1,waiting:2});
   assert.deepEqual(results,[{status:"waiting_for_finality",nextHeight:9},{status:"waiting_for_finality",nextHeight:9},{height:9,status:"checkpoint_advanced"}]);
 });
+
+test("waiting telemetry reports observed minimum but never reports advancement or live health",async()=>{
+  const results=[];
+  const summary=await runMonitor({...config,cycles:1},{scan:async()=>{throw new FinalityPending(9,7);},onResult:r=>results.push(r)});
+  assert.deepEqual(summary,{completed:0,waiting:1});
+  assert.equal(results[0].status,"waiting_for_finality");
+  assert.equal(results[0].finalizedThrough,7);
+  assert.equal(results[0].nextHeight,9);
+  assert.equal(Object.hasOwn(results[0],"checkpointIntegrity"),false);
+  assert.match(results[0].coverageLimitation,/no checkpoint advance/);
+});
+test("monitor config rejects special files without blocking or contacting providers",async()=>{
+  const {mkdtemp,rm,writeFile,symlink,mkdir}=await import("node:fs/promises");
+  const {tmpdir}=await import("node:os"),{join}=await import("node:path"),{fileURLToPath}=await import("node:url");
+  const {execFile}=await import("node:child_process"),{promisify}=await import("node:util");
+  const run=promisify(execFile),dir=await mkdtemp(join(tmpdir(),"securechain-monitor-input-"));
+  try{
+    const path=join(dir,"config.json"),alias=join(dir,"alias"),pipe=join(dir,"fifo"),subdir=join(dir,"directory");
+    await writeFile(path,JSON.stringify(config));await symlink(path,alias);await mkdir(subdir);await run("mkfifo",[pipe]);
+    for(const p of [alias,pipe,subdir])await assert.rejects(run(process.execPath,[fileURLToPath(new URL("./monitor.mjs",import.meta.url)),p],{timeout:3000}),
+      e=>e.code===1&&!e.killed&&/Monitoring stopped/.test(e.stderr));
+  }finally{await rm(dir,{recursive:true,force:true});}
+});

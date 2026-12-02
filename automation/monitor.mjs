@@ -1,4 +1,5 @@
 import {open} from "node:fs/promises";
+import {constants} from "node:fs";
 import {setTimeout as sleep} from "node:timers/promises";
 import {pathToFileURL} from "node:url";
 import {scanOnce,auditCheckpointHistory} from "./checkpoint.mjs";
@@ -14,7 +15,9 @@ export async function runMonitor({policy,startHeight,checkpoint,primary,witness,
     signal?.throwIfAborted();
     let result;
     try{result=await scan(checkpoint,policy,startHeight,...providers);}
-    catch(e){if(!(e instanceof FinalityPending))throw e;waiting++;onResult({status:"waiting_for_finality",nextHeight:e.height});}
+    catch(e){if(!(e instanceof FinalityPending))throw e;waiting++;onResult({status:"waiting_for_finality",nextHeight:e.height,
+      ...(e.finalizedThrough===undefined?{}:{finalizedThrough:e.finalizedThrough,
+        coverageLimitation:"Both providers reported insufficient finalized height; no checkpoint advance or proof of live health."})});}
     if(result){completed++;onResult({...result,status:"checkpoint_advanced"});}
     if(i+1<cycles)await delay(intervalMs,undefined,{signal});
   }
@@ -24,13 +27,16 @@ async function main(){
   const args=process.argv.slice(2),[path,mode,from,to,...extra]=args;
   const audit=mode==="audit"&&args.length===4&&/^\d+$/.test(from)&&/^\d+$/.test(to);
   if(!path||extra.length||(args.length!==1&&!audit))throw new Error("Usage: node automation/monitor.mjs config.json [audit FROM TO]");
-  const f=await open(path,"r");
+  const f=await open(path,constants.O_RDONLY|constants.O_NONBLOCK|constants.O_NOFOLLOW);
   let config;
   try{
-    if(!(await f.stat()).isFile())throw new Error("Config must be a regular file");
+    const stat=await f.stat();
+    if(!stat.isFile()||stat.size<1||stat.size>65536)throw new Error("Config must be a bounded regular file");
     const buf=Buffer.alloc(65537);let n=0;
     while(n<buf.length){const {bytesRead}=await f.read(buf,n,buf.length-n,null);if(!bytesRead)break;n+=bytesRead;}
-    if(n>65536)throw new Error("Config too large");
+    const after=await f.stat();
+    if(n!==stat.size||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||after.ctimeMs!==stat.ctimeMs)
+      throw new Error("Config changed during read");
     config=JSON.parse(buf.subarray(0,n).toString("utf8"));
   }finally{await f.close();}
   if(audit){

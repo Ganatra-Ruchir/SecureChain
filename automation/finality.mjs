@@ -70,7 +70,8 @@ function normalize(logs, policy, target) {
   }).sort((a,b) => a.logIndex - b.logIndex);
 }
 export class FinalityPending extends Error {
-  constructor(height){super("Finality pending for requested block");this.name="FinalityPending";this.height=height;}
+  constructor(height,finalizedThrough){super("Finality pending for requested block");this.name="FinalityPending";this.height=height;
+    if(Number.isSafeInteger(finalizedThrough)&&finalizedThrough>=0&&finalizedThrough<height)this.finalizedThrough=finalizedThrough;}
 }
 export async function verifyBlock(policy, height, primary, witness) {
   const s = scope(policy);
@@ -83,7 +84,8 @@ export async function verifyBlock(policy, height, primary, witness) {
   const tips = (await pair("eth_getBlockByNumber", ["finalized", false])).map(block);
   if (tips[0].number === tips[1].number && (tips[0].hash !== tips[1].hash || tips[0].parentHash !== tips[1].parentHash))
     throw new Error("Finality disagreement");
-  if (tips.every(t => t.number < height)) throw new FinalityPending(height);
+  const finalizedThrough=Math.min(...tips.map(t=>t.number));
+  if (tips.every(t => t.number < height)) throw new FinalityPending(height,finalizedThrough);
   if (tips.some(t => t.number < height)) throw new Error("Finality disagreement");
   const blocks = (await pair("eth_getBlockByNumber", [hex(height), false])).map(block);
   const target = blocks[0];
@@ -94,5 +96,6 @@ export async function verifyBlock(policy, height, primary, witness) {
   const logs = (await pair("eth_getLogs", [filter])).map(l => normalize(l,s,target));
   if (JSON.stringify(logs[0]) !== JSON.stringify(logs[1])) throw new Error("Provider log disagreement");
   return {source:"two_provider_agreement_not_consensus_proof", chainId:s.chainId,
-    blockNumber:height, blockHash:target.hash, parentHash:target.parentHash, events:logs[0]};
+    blockNumber:height, blockHash:target.hash, parentHash:target.parentHash, events:logs[0],
+    finalizedThrough};
 }

@@ -141,3 +141,32 @@ test("historical audit fails on parent divergence, provider mismatch, missing an
   await assert.rejects(auditCheckpointHistory(p,policy,8,8,9,concurrent,provider()),/changed during historical audit/);
   assert.equal(JSON.parse(await readFile(p,"utf8")).height,10);
 }));
+
+test("coverage telemetry binds persisted checkpoint and reports only the minimum observed finalized height",()=>fixture(async p=>{
+  const result=await scanOnce(p,policy,8,provider({tip:10}),provider({tip:12}));
+  const persisted=JSON.parse(await readFile(p,"utf8"));
+  assert.equal(result.scope,persisted.scope);
+  assert.equal(result.checkpointIntegrity,persisted.integrity);
+  assert.equal(result.finalizedThrough,10);
+  assert.equal(result.remainingReportedFinalizedBlocks,2);
+  assert.match(result.coverageLimitation,/not consensus proof/);
+  const before=await readFile(p,"utf8");
+  await assert.rejects(scanOnce(p,policy,8,provider({tip:8}),provider({tip:8})),e=>e.finalizedThrough===8);
+  assert.equal(await readFile(p,"utf8"),before);
+}));
+test("checkpoint rejects terminal symlinks, directories and FIFOs before contacting providers",()=>fixture(async p=>{
+  const {symlink,mkdir}=await import("node:fs/promises");
+  const {execFile}=await import("node:child_process"),{promisify}=await import("node:util");
+  const run=promisify(execFile);
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8");
+  const alias=p+".alias",directory=p+".dir",pipe=p+".pipe";
+  await symlink(p,alias);await mkdir(directory);await run("mkfifo",[pipe]);
+  let calls=0;const never=async()=>{calls++;throw Error("unexpected RPC");};
+  for(const input of [alias,directory,pipe]){
+    await assert.rejects(scanOnce(input,policy,8,never,provider()));
+    await assert.rejects(auditCheckpointHistory(input,policy,8,8,8,never,provider()));
+    await assert.rejects(readFile(input+".lock"),{code:"ENOENT"});
+  }
+  assert.equal(calls,0);assert.equal(await readFile(p,"utf8"),before);
+}));
