@@ -11,7 +11,7 @@ const safeText=(v,max)=>typeof v==="string"&&v.trim()===v&&v.length>0&&v.length<
 const caseId=v=>typeof v==="string"&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/.test(v);
 const severity=new Set(["low","medium","high","critical"]);
 const time=v=>typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(v)&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
-const initial=()=>({checkpoint:null,evidence:new Map(),cases:new Map(),head:null,revision:0,lastTime:null});
+const initial=()=>({checkpoint:null,evidence:new Map(),cases:new Map(),head:null,revision:0,lastTime:null,lastIngestAt:null});
 function links(v,state){
   if(!Array.isArray(v)||!v.length||v.length>MAX_LINKS||new Set(v).size!==v.length||v.some(id=>typeof id!=="string"||!state.evidence.has(id)))
     fail("Case links must reference unique imported evidence");
@@ -25,7 +25,7 @@ async function apply(state,record){
       fail("Checkpoint must strictly extend the same evidence scope");
     const next={...p,events:[...(previous?.events??[]),...p.events]};
     await inspectCheckpoint(next);
-    state.checkpoint=next;
+    state.checkpoint=next;state.lastIngestAt=at;
     for(const e of p.events)state.evidence.set(evidenceId(e),e);
     return;
   }
@@ -99,12 +99,45 @@ export async function appendOperation(ledger,command,at=new Date().toISOString()
   await apply(state,record);
   return {version:1,head:record.hash,records:[...ledger.records,record]};
 }
+// Only same-chain, same-transaction co-occurrence is grouped. No inferred
+// wallet ownership, attacker identity, causation or threat likelihood.
+function correlationSummary(state){
+  const groups=new Map(),caseLinks=new Map();
+  for(const c of state.cases.values())for(const id of c.evidence){
+    const list=caseLinks.get(id)??[];list.push(c.id);caseLinks.set(id,list);
+  }
+  for(const e of state.evidence.values()){
+    const key=e.chainId+":"+e.txHash;
+    let g=groups.get(key);
+    if(!g){g={key,chainId:e.chainId,txHash:e.txHash,blockNumber:e.blockNumber,contracts:new Set(),kinds:new Set(),events:[],count:0,unlinked:0,cases:new Set()};groups.set(key,g);}
+    g.count++;g.contracts.add(e.contract);g.kinds.add(e.kind);
+    const id=evidenceId(e),linked=caseLinks.get(id)??[];
+    if(!linked.length)g.unlinked++;
+    for(const c of linked)g.cases.add(c);
+    if(g.events.length<MAX_LINKS)g.events.push({id,contract:e.contract,kind:e.kind,logIndex:e.logIndex});
+  }
+  const candidates=[...groups.values()].filter(g=>g.contracts.size>1);
+  // Work queue ordering, not a severity score: surface unreviewed evidence first.
+  candidates.sort((a,b)=>Number(b.unlinked>0)-Number(a.unlinked>0)||b.blockNumber-a.blockNumber||a.key.localeCompare(b.key));
+  const limit=100;
+  return {method:"same_chain_same_transaction_cross_contract",source:"deterministic_not_ai",
+    totalGroups:candidates.length,shownGroups:Math.min(limit,candidates.length),
+    groups:candidates.slice(0,limit).map(g=>({key:g.key,chainId:g.chainId,txHash:g.txHash,blockNumber:g.blockNumber,
+      contractCount:g.contracts.size,kinds:[...g.kinds].sort(),eventCount:g.count,unlinkedEvidence:g.unlinked,
+      caseCount:g.cases.size,caseIds:[...g.cases].sort().slice(0,100),complete:g.count<=MAX_LINKS,
+      evidence:g.events.sort((a,b)=>a.logIndex-b.logIndex)})),
+    limitation:"Co-occurrence is not proof of a threat or causation. Imported checkpoint checksums do not authenticate authorization or independent finality. Only imported evidence is considered; at most 100 groups and 100 evidence links per group are shown."};
+}
 export async function workspaceSummary(ledger){
   const s=await replayWorkspace(ledger);
   const counts={open:0,investigating:0,resolved:0};
   for(const c of s.cases.values())counts[c.status]++;
   const linked=new Set([...s.cases.values()].flatMap(c=>c.evidence));
   return {version:1,head:s.head,revision:s.revision,checkpoint:s.checkpoint?{scope:s.checkpoint.scope,height:s.checkpoint.height,integrity:s.checkpoint.integrity}:null,
-    totalEvidence:s.evidence.size,unlinkedEvidence:s.evidence.size-linked.size,counts,cases:[...s.cases.values()].map(c=>structuredClone(c)),
+    totalEvidence:s.evidence.size,unlinkedEvidence:s.evidence.size-linked.size,counts,
+    correlation:correlationSummary(s),
+    health:{lastLocalIngestAt:s.lastIngestAt,checkpointHeight:s.checkpoint?.height??null,checkpointIntegrity:s.checkpoint?.integrity??null,
+      liveProviderStatus:"unknown_offline",limitation:"Local ingest time is an operator-side ledger timestamp, not chain observation time or proof of freshness."},
+    cases:[...s.cases.values()].map(c=>structuredClone(c)),
     limitation:"Local operator assertions; not authenticated identity, independently verified ancestry or confirmed security incidents."};
 }
