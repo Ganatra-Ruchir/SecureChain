@@ -5,23 +5,31 @@ import {pathToFileURL} from "node:url";
 import {scanOnce,auditCheckpointHistory} from "./checkpoint.mjs";
 import {FinalityPending} from "./finality.mjs";
 import {providerPair} from "./rpc.mjs";
-export async function runMonitor({policy,startHeight,checkpoint,primary,witness,cycles=1,intervalMs=15000},{scan=scanOnce,delay=sleep,onResult=()=>{},signal}={}){
+import {createMonitorHealth} from "./health.mjs";
+export async function runMonitor({policy,startHeight,checkpoint,primary,witness,cycles=1,intervalMs=15000,healthDirectory},{scan=scanOnce,delay=sleep,onResult=()=>{},signal}={}){
   if(typeof checkpoint!=="string"||!checkpoint||!Number.isSafeInteger(cycles)||cycles<1||cycles>100||
      !Number.isSafeInteger(intervalMs)||intervalMs<1000||intervalMs>3600000)
     throw new Error("Invalid monitor configuration");
   const providers=providerPair(primary,witness);
+  const health=healthDirectory===undefined?null:await createMonitorHealth(healthDirectory,cycles);
   let completed=0,waiting=0;
   for(let i=0;i<cycles;i++){
     signal?.throwIfAborted();
+    await health?.record(i+1,"scan_started");
     let result;
     try{result=await scan(checkpoint,policy,startHeight,...providers);}
-    catch(e){if(!(e instanceof FinalityPending))throw e;waiting++;onResult({status:"waiting_for_finality",nextHeight:e.height,
-      ...(e.finalizedThrough===undefined?{}:{finalizedThrough:e.finalizedThrough,
-        coverageLimitation:"Both providers reported insufficient finalized height; no checkpoint advance or proof of live health."})});}
-    if(result){completed++;onResult({...result,status:"checkpoint_advanced"});}
+    catch(e){
+      if(!(e instanceof FinalityPending)){await health?.record(i+1,"scan_stopped");throw e;}
+      waiting++;
+      const output={status:"waiting_for_finality",nextHeight:e.height,
+        ...(e.finalizedThrough===undefined?{}:{finalizedThrough:e.finalizedThrough,
+          coverageLimitation:"Both providers reported insufficient finalized height; no checkpoint advance or proof of live health."})};
+      await health?.record(i+1,output.status,output);onResult(output);
+    }
+    if(result){completed++;await health?.record(i+1,"checkpoint_advanced",result);onResult({...result,status:"checkpoint_advanced"});}
     if(i+1<cycles)await delay(intervalMs,undefined,{signal});
   }
-  return {completed,waiting};
+  return {completed,waiting,...(health?{healthPath:health.path}:{})};
 }
 async function main(){
   const args=process.argv.slice(2),[path,mode,from,to,...extra]=args;
