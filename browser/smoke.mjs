@@ -26,6 +26,17 @@ try{
   });
   await page.goto(origin);
   assert.equal(await page.locator("h1").innerText(),"Contract evidence console");
+  await page.keyboard.press("Tab");
+  assert.equal(await page.evaluate(()=>document.activeElement?.textContent),"Skip to content");
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),"main");
+  assert.equal(await page.evaluate(()=>{const ids=[...document.querySelectorAll("[id]")].map(x=>x.id);return ids.length===new Set(ids).size;}),true);
+  assert.deepEqual(await page.evaluate(()=>[...document.querySelectorAll("input,select,textarea,progress")].filter(x=>!x.labels?.length&&!x.getAttribute("aria-label")&&!x.getAttribute("aria-labelledby")).map(x=>x.id)),[]);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await page.locator(".route-pulse").evaluate(x=>getComputedStyle(x).animationName),"none");
+  await page.setViewportSize({width:320,height:700});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"320px initial page overflows");
+  await page.setViewportSize({width:390,height:844});
   assert.equal(await page.locator("#total").innerText(),"—");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"mobile page overflows");
   await page.getByRole("button",{name:"Explore sample workspace"}).click();
@@ -49,6 +60,10 @@ try{
   await page.locator("#kind").selectOption("all");
   await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).click();
   assert.match(await page.locator("#explanation").innerText(),/contract-pause event was recorded/);
+  assert.equal(await page.evaluate(()=>document.activeElement?.id),"note");
+  await page.locator("#close-detail").focus();await page.locator("#close-detail").press("Enter");
+  assert.equal(await page.getByRole("button",{name:"Review contract_paused at block 8, log 0"}).evaluate(x=>x===document.activeElement),true);
+  await page.keyboard.press("Enter");
   await page.locator("#case-actor").fill("Local test reviewer");
   await page.locator("#case-ingest").click();
   await page.waitForFunction(()=>document.getElementById("case-unlinked").textContent==="1");
@@ -300,6 +315,8 @@ try{
   await page.locator("#health-clear").focus();await page.locator("#health-clear").press("Enter");
   assert.equal(await page.locator("#health-advanced").innerText(),"—");
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"mobile health history overflows");
+  await page.setViewportSize({width:320,height:700});
+  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"320px populated workspace overflows");
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"desktop page overflows");
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);

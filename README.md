@@ -108,7 +108,7 @@ Browser integration tests (from the repository root):
 
 ```bash
 cd browser
-npm install --ignore-scripts
+npm ci --ignore-scripts
 npx --no-install playwright install chromium
 node smoke.mjs
 ```

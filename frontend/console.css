@@ -29,3 +29,10 @@
 #case-create-form button{white-space:normal;overflow-wrap:anywhere}
 #correlation-meta,#case-health{overflow-wrap:anywhere}
 @media(max-width:600px){#case-create-form button{display:block;width:100%;margin-top:8px}#cases .case-actions button{min-width:0;overflow-wrap:anywhere}}
+
+/* Avoid perpetual decorative motion, preserve reflow and a visible skip destination. */
+.route-pulse{animation-iteration-count:1}
+main:focus{outline:3px solid var(--accent);outline-offset:-3px}
+#cases button{white-space:normal;overflow-wrap:anywhere}
+#cases summary:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
+@media(max-width:360px){header{gap:10px;padding:12px}nav{gap:10px}main{padding:10px 8px}.panel,.detail{padding:12px}.case-kpis>div{padding:9px}.hero-actions button{gap:8px}.mode{white-space:normal}.section-head button{white-space:normal;max-width:100%}}
