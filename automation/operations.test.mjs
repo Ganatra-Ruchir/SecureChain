@@ -5,7 +5,7 @@ import {mkdtemp,rm,readFile,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {emptyWorkspace,appendOperation,replayWorkspace,workspaceSummary} from "../operations/workspace.mjs";
-import {inspectWorkspaceFile,executeWorkspaceFile,workspaceAnchor,verifyWorkspaceAnchor,anchorWorkspaceFile,verifyWorkspaceFile,recoverWorkspaceFile} from "../operations/local.mjs";
+import {inspectWorkspaceFile,initializeWorkspaceFile,executeWorkspaceFile,workspaceAnchor,verifyWorkspaceAnchor,anchorWorkspaceFile,verifyWorkspaceFile,recoverWorkspaceFile} from "../operations/local.mjs";
 import {evidenceId} from "../frontend/evidence.mjs";
 const h=n=>"0x"+n.toString(16).padStart(64,"0"),time="2026-12-02T00:00:00.000Z";
 const event=n=>({chainId:1,contract:"0x"+"a".repeat(40),txHash:h(100+n),logIndex:0,kind:"contract_paused",blockNumber:n,blockHash:h(n),topics:[h(42)],data:"0x",finalized:true});
@@ -45,20 +45,45 @@ test("reject stale writers, unauthorized references, divergent checkpoint and ta
   await assert.rejects(appendOperation(l,cmd(l,"create",create),"2026-12-01T00:00:00.000Z"),/time/);
 });
 test("filesystem persistence is atomic, exclusive and fails closed on invalid state",async()=>{
-  const dir=await mkdtemp(join(tmpdir(),"securechain-operations-")),path=join(dir,"workspace.json");
+  const dir=await mkdtemp(join(tmpdir(),"securechain-operations-")),path=join(dir,"workspace.json"),anchorPath=join(dir,"anchor.json");
   try{
-    assert.equal((await inspectWorkspaceFile(path)).revision,0);
-    const first=await executeWorkspaceFile(path,cmd(emptyWorkspace(),"ingest",checkpoint([event(1)],1)),time);
-    const next=await executeWorkspaceFile(path,{expectedHead:first.head,type:"create",actor:"local operator",payload:create},time);
+    const genesis=cmd(emptyWorkspace(),"ingest",checkpoint([event(1)],1));
+    await assert.rejects(inspectWorkspaceFile(path),{code:"ENOENT"});
+    await assert.rejects(executeWorkspaceFile(path,genesis,time,anchorPath),{code:"ENOENT"});
+    const first=await initializeWorkspaceFile(path,genesis,time);
+    await writeFile(anchorPath,JSON.stringify(await anchorWorkspaceFile(path)));
+    const initial=await readFile(path,"utf8");
+    await assert.rejects(initializeWorkspaceFile(path,genesis,time),{code:"EEXIST"});
+    assert.equal(await readFile(path,"utf8"),initial);
+    const change={expectedHead:first.head,type:"create",actor:"local operator",payload:create};
+    await assert.rejects(executeWorkspaceFile(path,change,time),/anchor is required/);
+    await assert.rejects(executeWorkspaceFile(path,change,time,join(dir,"missing.json")),{code:"ENOENT"});
+    assert.equal(await readFile(path,"utf8"),initial);
+    const next=await executeWorkspaceFile(path,change,time,anchorPath);
     assert.equal(next.counts.open,1);
     assert.deepEqual(await inspectWorkspaceFile(path),next);
     const before=await readFile(path,"utf8");
-    await assert.rejects(executeWorkspaceFile(path,{expectedHead:first.head,type:"create",actor:"local operator",payload:create},time),/revision conflict/);
+    const assign={expectedHead:next.head,type:"assign",actor:"local operator",payload:{id:"case-1",owner:"reviewer"}};
+    await assert.rejects(executeWorkspaceFile(path,assign,time,anchorPath),/not at the current head/);
     assert.equal(await readFile(path,"utf8"),before);
-    await writeFile(path+".lock","");await assert.rejects(executeWorkspaceFile(path,{},time),{code:"EEXIST"});
-    await rm(path+".lock");await writeFile(path,"broken");
-    await assert.rejects(executeWorkspaceFile(path,{},time));
+    await writeFile(anchorPath,JSON.stringify(await anchorWorkspaceFile(path)));
+    await assert.rejects(executeWorkspaceFile(path,change,time,anchorPath),/revision conflict/);
+    await writeFile(path,initial);
+    await assert.rejects(executeWorkspaceFile(path,change,time,anchorPath),/rollback/);
+    assert.equal(await readFile(path,"utf8"),initial);
+    await writeFile(path,before);
+    await writeFile(path+".lock","");await assert.rejects(executeWorkspaceFile(path,assign,time,anchorPath),{code:"EEXIST"});
+    await rm(path+".lock");
+    await writeFile(anchorPath,"broken");
+    await assert.rejects(executeWorkspaceFile(path,assign,time,anchorPath));
+    assert.equal(await readFile(path,"utf8"),before);
+    await writeFile(anchorPath,JSON.stringify(await anchorWorkspaceFile(path)));
+    const assigned=await executeWorkspaceFile(path,assign,time,anchorPath);
+    assert.equal(assigned.cases[0].owner,"reviewer");
+    await writeFile(path,"broken");
+    await assert.rejects(executeWorkspaceFile(path,{},time,anchorPath));
     assert.equal(await readFile(path,"utf8"),"broken");
+    await assert.rejects(readFile(path+".lock"),{code:"ENOENT"});
   }finally{await rm(dir,{recursive:true,force:true});}
 });
 
@@ -105,5 +130,28 @@ test("anchored recovery preserves originals, rejects rollback and never clobbers
     await assert.rejects(recoverWorkspaceFile(second,backup,anchorPath));
     await assert.rejects(readFile(second),{code:"ENOENT"});
     await assert.rejects(readFile(second+".lock"),{code:"ENOENT"});
+  }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test("anchored CLI workflow rejects omitted anchors and never bootstraps on apply",async()=>{
+  const {execFile}=await import("node:child_process"),{promisify}=await import("node:util");
+  const run=promisify(execFile),cli=new URL("../operations/local.mjs",import.meta.url);
+  const {fileURLToPath}=await import("node:url");
+  const invoke=(...args)=>run(process.execPath,[fileURLToPath(cli),...args]);
+  const dir=await mkdtemp(join(tmpdir(),"securechain-cli-"));
+  const path=join(dir,"workspace.json"),command=join(dir,"command.json"),anchorPath=join(dir,"anchor.json");
+  try{
+    await writeFile(command,JSON.stringify(cmd(emptyWorkspace(),"ingest",checkpoint([event(1)],1))));
+    await assert.rejects(invoke("apply",path,command));
+    await assert.rejects(readFile(path),{code:"ENOENT"});
+    const init=JSON.parse((await invoke("init",path,command)).stdout);
+    await writeFile(anchorPath,(await invoke("anchor",path)).stdout);
+    await writeFile(command,JSON.stringify({expectedHead:init.head,type:"create",actor:"local operator",payload:create}));
+    await assert.rejects(invoke("apply",path,command));
+    const next=JSON.parse((await invoke("apply",path,command,anchorPath)).stdout);
+    assert.equal(next.counts.open,1);
+    assert.equal(JSON.parse((await invoke("verify",path,anchorPath)).stdout).currentRevision,2);
+    await assert.rejects(invoke("apply",path,command,anchorPath));
+    await assert.rejects(invoke("init",path,command));
   }finally{await rm(dir,{recursive:true,force:true});}
 });
