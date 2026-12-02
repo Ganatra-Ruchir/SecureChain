@@ -39,7 +39,6 @@ function controls(){
   $("case-file").disabled=busy||ledger.records.length>0;
   const group=selectedGroup(),missing=missingGroupEvidence(selected,group);
   $("correlation-create").disabled=busy||!group?.complete;
-  $("change-create").disabled=busy||!currentReview()||currentReview().linkedToCase;
   $("correlation-link").disabled=busy||!selected||selected.status==="resolved"||!missing.length||selected.evidence.length+missing.length>100;
   $("case-assign").disabled=busy||!selected||selected.status==="resolved";
   $("case-link").disabled=busy||!selected||!selectedEvidence||!matchingCheckpoint||selected.status==="resolved";
@@ -71,6 +70,7 @@ function changeControls(){
   $("change-register").disabled=busy||!summary?.checkpoint;
   $("change-cancel").disabled=busy||currentPlan()?.status!=="pending";
   $("change-review-case").disabled=busy||!currentReview()||currentReview().linkedToCase;
+  $("change-create").disabled=$("change-review-case").disabled;
 }
 function changeDetails(){
   const p=currentPlan(),e=currentReview();
