@@ -20,11 +20,7 @@ try{
   await page.route("**/*",route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
   const capture=async(name,clip)=>{
     const bytes=await page.screenshot({path:"readme-captures/"+name+".jpg",type:"jpeg",quality:66,animations:"disabled",...(clip?{clip}:{})});
-    // Temporary transport for committing the real, synthetic-data screenshots.
-    const b64=bytes.toString("base64");
-    console.log("CAPTURE_START "+name);
-    for(let i=0;i<b64.length;i+=3000)console.log("CAPTURE_CHUNK "+b64.slice(i,i+3000));
-    console.log("CAPTURE_END "+name);
+    console.log("Captured "+name+" ("+bytes.length+" bytes)");
   };
   await page.goto(origin);
   await page.getByRole("button",{name:"Explore sample workspace"}).click();
