@@ -86,3 +86,38 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
       source:next.source};
   }finally{try{await lock.close();}finally{await unlink(lockPath);}}
 }
+
+// Read-only, bounded historical re-verification. Audit the snapshot, including
+// blocks with zero events; never modify the monitor checkpoint or its lock.
+export async function auditCheckpointHistory(path,policy,startHeight,fromHeight,toHeight,primary,witness){
+  if(!Number.isSafeInteger(startHeight)||startHeight<0||!Number.isSafeInteger(fromHeight)||
+     !Number.isSafeInteger(toHeight)||fromHeight<startHeight||toHeight<fromHeight||
+     toHeight-fromHeight>=100)throw Error("Invalid audit range; maximum 100 blocks");
+  const state=await load(path);
+  if(state===null)throw Error("Checkpoint missing; historical audit cannot initialize state");
+  await validate(state,fingerprint(policy,startHeight),startHeight,policy);
+  if(toHeight>state.height)throw Error("Audit range exceeds persisted checkpoint");
+  const byHeight=new Map();
+  for(const event of state.events){
+    if(event.blockNumber<fromHeight||event.blockNumber>toHeight)continue;
+    const list=byHeight.get(event.blockNumber)??[];list.push(event);byHeight.set(event.blockNumber,list);
+  }
+  let previous=null,verifiedBlocks=0,verifiedEvents=0;
+  for(let h=fromHeight;h<=toHeight;h++){
+    const block=await verifyBlock(policy,h,primary,witness);
+    if(previous!==null&&block.parentHash!==previous)throw Error("Historical parent hash disagreement");
+    if(h===state.height&&block.blockHash!==state.blockHash)throw Error("Historical checkpoint hash disagreement");
+    const persisted=byHeight.get(h)??[];
+    if(digest(block.events)!==digest(persisted))throw Error("Historical evidence disagreement at block "+h);
+    previous=block.blockHash;verifiedBlocks++;verifiedEvents+=persisted.length;
+  }
+  // Detect normal concurrent advances or replacement during the read-only audit.
+  const after=await load(path);
+  if(after===null||after.integrity!==state.integrity||digest(after)!==digest(state))
+    throw Error("Checkpoint changed during historical audit; repeat against a stable snapshot");
+  return {version:1,source:"two_provider_agreement_not_consensus_proof",scope:state.scope,
+    checkpointIntegrity:state.integrity,checkpointHeight:state.height,fromHeight,toHeight,
+    verifiedBlocks,verifiedEvents,emptyBlocks:verifiedBlocks-byHeight.size,
+    reachesCheckpoint:toHeight===state.height,
+    limitation:"Only this interval was reverified; provider independence and consensus are not authenticated. Historical agreement does not establish attack detection or live coverage."};
+}
