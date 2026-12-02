@@ -51,3 +51,14 @@ The browser workspace and CLI `inspect` share a derived correlation report. A gr
 The report shows at most 100 groups and 100 logs per group, with full group counts and explicit completeness flags. The browser disables group actions for truncated groups. No network requests are introduced. The scope digest and imported event checksums are not independent proof of authorization, chain ancestry, or provider identity. Only import authorized checkpoints. Neither grouping nor case linkage proves a threat, causation, wallet ownership or attacker identity. This is deterministic correlation, not AI.
 
 The health section reports the ledger's local checkpoint-ingest timestamp, height and integrity; live provider status is explicitly unknown. The timestamp is not a chain observation timestamp and cannot certify data freshness. Actual monitoring telemetry and live validation remain separate work.
+
+## Private, verifiable case reports
+
+```sh
+node operations/local.mjs report operations/local/cases.local-workspace.json /trusted-offline/latest-anchor.json operations/local/investigation.local-report.json
+node operations/local.mjs verify-report operations/local/cases.local-workspace.json /trusted-offline/latest-anchor.json operations/local/investigation.local-report.json
+```
+
+Reports require a current-head anchor and cannot overwrite existing paths. Verification regenerates the report from the anchored ledger and compares the exact serialized object, not merely its unkeyed hash. Reports identify evidence by chain, transaction, block and log index and record operator-assigned case state. Free text, actor and owner labels, raw data and topics are omitted. Case IDs, contract addresses, transaction hashes and checkpoint identifiers remain linkable and may themselves contain sensitive information; keep these reports private. No anonymization, independent finality, authenticated provenance or confirmed incident claim is made. Retain the matching historical ledger and anchor to reproduce a report after subsequent workspace changes.
+
+Local inputs must be regular files, not terminal symlinks, directories or named pipes. Reads use POSIX nonblocking/no-follow flags and reject observed size or timestamp changes. These checks do not secure a directory writable by an adversary; parent-directory aliases, hard links and malicious filesystem manipulation remain outside the trust boundary.
