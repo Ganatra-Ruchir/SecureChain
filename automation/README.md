@@ -16,8 +16,18 @@ node --test automation/*.test.mjs
 
 ## Integration status
 
-No live RPC transport, provider credentials, autonomous scheduling, dashboard integration or notification delivery is included. Mock-provider tests are not a live-chain validation. A finalized height that is not yet available causes a failed scan with no checkpoint advance.
+The monitor includes a read-only HTTPS RPC transport, bounded serial scheduling and an offline evidence/case dashboard. No provider credentials, notification delivery or production scheduler is bundled. Mock-provider tests are not live-chain validation. A finalized height unavailable from both providers yields a waiting state without advancing; disagreement stops the run.
 
 For upstream review, consult the official [OpenZeppelin Monitor releases](https://github.com/OpenZeppelin/openzeppelin-monitor/releases) and [documentation](https://docs.openzeppelin.com/monitor). Verify and pin an exact stable release before integration; no version is asserted here. The verifier uses documented [Ethereum JSON-RPC](https://ethereum.org/developers/docs/apis/json-rpc/) and [EIP-234](https://eips.ethereum.org/EIPS/eip-234) block-hash log filtering.
 
-Next gates: configured read-only transport with bounded response size, verified independent providers and local-chain integration tests; safe scheduler with explicit no-work handling; incident workflow, policy UI, static/invariant checks, evidence explanations, SBOM and artifact verification, reporting and browser/security CI. No signing, private keys, transaction execution, paid infrastructure or arbitrary scripts. No production or compliance claim is made.
+Remaining gates include authorized live-chain validation, independent provider review, extended recovery and stress tests, independent real-data evaluation, and a complete release inventory. No signing, private keys, transaction execution, paid infrastructure or arbitrary scripts. No production or compliance claim is made.
+
+## Historical checkpoint assurance
+
+```sh
+node automation/monitor.mjs monitor.local.json audit 1000 1099
+```
+
+Use only the explicitly authorized policy and independently selected provider pair from the local monitor configuration. The audit re-verifies up to 100 inclusive historical blocks against both providers, including blocks with no recorded logs. It checks policy binding, normalized log equality, adjacent parent hashes, and the saved terminal block hash when the range reaches the checkpoint. It rejects mismatches, missing files, unavailable finality, and checkpoint changes during the audit; the checkpoint is never written. Each RPC call retains the existing bounded retry and response-size policy. An audit can take substantial time; use small ranges.
+
+The JSON result binds the checked range to the checkpoint integrity and scope. It is an unsigned report of provider agreement, not independent consensus proof, authenticated history, detection accuracy, or a claim about blocks outside the checked range. A partial interval that does not reach the checkpoint does not anchor its terminal block to the saved checkpoint hash. An attacker controlling both providers or all local files remains outside this guarantee. The interval must be stable during audit; do not delete or rewrite a checkpoint to clear an error. Mock tests do not represent an authorized live test.
