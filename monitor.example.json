@@ -1,5 +1,6 @@
 {
   "checkpoint": "operations/local/state.json",
+  "healthDirectory": "operations/local",
   "startHeight": 1000,
   "primary": "https://primary.example.invalid",
   "witness": "https://witness.example.invalid",

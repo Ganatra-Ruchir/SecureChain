@@ -22,3 +22,7 @@ operations/local/
 *.local-workspace.json
 *.local-workspace.json.*
 *.local-command.json
+
+# Private local monitoring history
+*.local-health.json
+*.local-health.json.*

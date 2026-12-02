@@ -35,3 +35,15 @@ The JSON result binds the checked range to the checkpoint integrity and scope. I
 ## Coverage telemetry and file boundaries
 
 A successful scan now reports the persisted checkpoint scope and integrity, minimum finalized height reported by the two providers during target verification, and the difference between that height and the saved block. The latter is a snapshot of remaining reported finalized blocks, not wall-clock latency, authenticated consensus, complete historical coverage, or evidence of provider independence. Waiting output includes the minimum reported height when available and never implies a checkpoint advance. Hard disagreements still stop the run. These observations are not a persistent health journal; offline browser live status remains unknown. Monitor configuration and checkpoint reads reject terminal symlinks, directories, named pipes and observed changes during reads on supported POSIX systems. Trusted parent directories and operator-approved providers remain essential.
+
+## Persistent local monitoring history
+
+Optionally set `healthDirectory` to an existing trusted private POSIX directory. Each run creates a uniquely named `monitor-*.local-health.json` file, with an atomic synced snapshot before each scan and after its result. A hard scan error records a generic stop, not the raw error or endpoint. An interrupted scan or failed result write may leave a started record without an outcome; the checkpoint may already have advanced. Never assume an absent result means no advancement. The monitor stops if history publication fails. Keep the directory private and archive files manually; each run is bounded to 100 cycles, not a global storage retention limit.
+
+Inspect a history file offline (optionally compare the latest recorded advance with a local checkpoint):
+
+```sh
+node automation/health.mjs operations/local/monitor-RUN.local-health.json operations/local/state.json
+```
+
+The inspector validates schema, sequence and checksum; comparison is against local checkpoint content, not an authenticated source. Recomputed checksums and deleted or rolled-back histories are possible without external retention. All timestamps are local; live status remains unknown. Only explicitly configured monitoring is performed. Do not share private checkpoint or health artifacts publicly.
