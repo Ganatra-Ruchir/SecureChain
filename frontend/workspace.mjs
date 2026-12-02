@@ -141,3 +141,49 @@ export async function workspaceSummary(ledger){
     cases:[...s.cases.values()].map(c=>structuredClone(c)),
     limitation:"Local operator assertions; not authenticated identity, independently verified ancestry or confirmed security incidents."};
 }
+
+// Case-focused pivot across observed transactions and contract history.
+// Only explicit relationships in the verified local ledger are exposed.
+export async function caseInvestigation(ledger,id,windowBlocks=64){
+  if(!Number.isSafeInteger(windowBlocks)||windowBlocks<0||windowBlocks>256)fail("Invalid investigation block window");
+  const s=await replayWorkspace(ledger),c=s.cases.get(id);
+  if(!c)fail("Unknown case");
+  const linked=new Set(c.evidence),txs=new Set(),contracts=new Map(),caseLinks=new Map();
+  const describe=e=>({id:evidenceId(e),chainId:e.chainId,contract:e.contract,txHash:e.txHash,
+    blockNumber:e.blockNumber,blockHash:e.blockHash,logIndex:e.logIndex,kind:e.kind});
+  const timeline=c.evidence.map(x=>describe(s.evidence.get(x))).sort((a,b)=>a.blockNumber-b.blockNumber||a.logIndex-b.logIndex);
+  for(const e of timeline){
+    txs.add(e.chainId+":"+e.txHash);
+    const key=e.chainId+":"+e.contract,heights=contracts.get(key)??[];
+    heights.push(e.blockNumber);contracts.set(key,heights);
+  }
+  for(const heights of contracts.values())heights.sort((a,b)=>a-b);
+  for(const other of s.cases.values())if(other.id!==id)for(const key of other.evidence){
+    const ids=caseLinks.get(key)??[];ids.push(other.id);caseLinks.set(key,ids);
+  }
+  function nearest(heights,n){
+    if(!heights)return Infinity;
+    let lo=0,hi=heights.length;
+    while(lo<hi){const mid=(lo+hi)>>1;if(heights[mid]<n)lo=mid+1;else hi=mid;}
+    return Math.min(lo<heights.length?Math.abs(heights[lo]-n):Infinity,lo>0?Math.abs(heights[lo-1]-n):Infinity);
+  }
+  const candidates=[],related=new Set();
+  for(const key of linked)for(const other of caseLinks.get(key)??[])related.add(other);
+  for(const e of s.evidence.values()){
+    const key=evidenceId(e);if(linked.has(key))continue;
+    const sameTx=txs.has(e.chainId+":"+e.txHash),distance=nearest(contracts.get(e.chainId+":"+e.contract),e.blockNumber);
+    if(!sameTx&&distance>windowBlocks)continue;
+    const otherCases=caseLinks.get(key)??[];
+    for(const other of otherCases)related.add(other);
+    candidates.push({...describe(e),relation:sameTx?"same_transaction":"same_contract_nearby_block",
+      distanceBlocks:Number.isFinite(distance)?distance:null,otherCaseCount:otherCases.length,
+      otherCaseIds:otherCases.slice().sort().slice(0,20)});
+  }
+  candidates.sort((a,b)=>Number(b.relation==="same_transaction")-Number(a.relation==="same_transaction")||
+    (a.distanceBlocks??Infinity)-(b.distanceBlocks??Infinity)||b.blockNumber-a.blockNumber||a.logIndex-b.logIndex||a.id.localeCompare(b.id));
+  return {source:"deterministic_case_investigation_not_ai",head:s.head,caseId:id,scope:s.checkpoint.scope,
+    checkpointHeight:s.checkpoint.height,windowBlocks,timeline,remainingCapacity:MAX_LINKS-linked.size,
+    candidateCount:candidates.length,candidates:candidates.slice(0,50),relatedCaseCount:related.size,
+    relatedCaseIds:[...related].sort().slice(0,50),
+    limitation:"Observed same-transaction or nearby same-contract logs are review leads, not causation or threat scores. No live lookup or authenticated provenance. At most 50 leads and related cases displayed."};
+}
