@@ -76,6 +76,6 @@ jobs:
           tar -xzf console-evidence.tar.gz
           sha256sum --check --strict console.sha256
           sha256sum --check --strict source.sha256
-          git archive --format=tar HEAD -- frontend automation operations ml contract-checks browser/package.json browser/package-lock.json browser/verify-inventory.mjs README.md LICENSE monitor.example.json > reproduced-source.tar
+          git -C .. archive --format=tar HEAD -- frontend automation operations ml contract-checks browser/package.json browser/package-lock.json browser/verify-inventory.mjs README.md LICENSE monitor.example.json > reproduced-source.tar
           cmp securechain-source.tar reproduced-source.tar
           test "$(git get-tar-commit-id < securechain-source.tar)" = "$(git rev-parse HEAD)"
