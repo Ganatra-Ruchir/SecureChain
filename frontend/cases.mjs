@@ -31,6 +31,9 @@ const selectedGroup=()=>summary?.correlation.groups.find(g=>g.key===$("correlati
 function missingGroupEvidence(c,g){return g?.complete&&c?g.evidence.map(e=>e.id).filter(id=>!c.evidence.includes(id)):[];}
 function controls(){
   lensControls();changeControls();
+  const provenance=summary?.checkpoint;
+  $("command-provenance").textContent=provenance?"Ledger checkpoint block "+provenance.height+" · scope prefix "+provenance.scope.slice(0,12)+" · checksum prefix "+provenance.integrity.slice(0,12)+(checkpoint?(checkpoint.integrity===provenance.integrity?" · selected import matches ledger":" · selected import differs; not yet ingested"):" · no checkpoint selected"):"No checkpoint ingested.";
+  $("command-provenance").title=provenance?"Scope "+provenance.scope+"; checksum "+provenance.integrity:"";
   const selected=summary?.cases.find(c=>c.id===$("case-select").value);
   const matchingCheckpoint=!!checkpoint&&summary?.checkpoint?.integrity===checkpoint.integrity;
   $("case-ingest").disabled=busy||!checkpoint||matchingCheckpoint;
@@ -54,6 +57,9 @@ function render(){
   if(summary?.cases.some(c=>c.id===previous))$("case-select").value=previous;
   for(const k of ["open","investigating","resolved"])$("case-"+k).textContent=summary?String(summary.counts[k]):"—";
   $("case-unlinked").textContent=summary?String(summary.unlinkedEvidence):"—";
+  const triage=summary?.triage;
+  for(const [id,key] of [["command-unlinked","unlinkedReviewCount"],["command-ambiguous","unlinkedAmbiguousCount"],["command-unassigned","activeUnassigned"],["command-high","activeHighPriority"]])
+    $(id).textContent=triage?String(triage[key]):"—";
   $("case-revision").textContent=summary?"Revision "+summary.revision+" · checkpoint "+(summary.checkpoint?.height??"none"):"No ledger imported";
   const prior=$("correlation-select").value;
   $("correlation-select").replaceChildren(new Option("Select a transaction group",""));
@@ -71,6 +77,9 @@ function changeControls(){
   $("change-cancel").disabled=busy||currentPlan()?.status!=="pending";
   $("change-review-case").disabled=busy||!currentReview()||currentReview().linkedToCase;
   $("change-create").disabled=$("change-review-case").disabled;
+  const c=selectedCase(),e=currentReview();
+  $("change-link").disabled=busy||!e||e.linkedToCase||!c||c.status==="resolved"||c.evidence.length>=100;
+  $("change-link").textContent=c?"Attach observation to "+c.id:"Attach observation to selected case";
 }
 function changeDetails(){
   const p=currentPlan(),e=currentReview();
@@ -162,6 +171,11 @@ $("change-form").addEventListener("submit",e=>{
   operate("register_change",{id:$("change-id").value.trim(),chainId:Number($("change-chain").value),contract:$("change-contract").value.trim().toLowerCase(),kind:$("change-kind").value,txHash:$("change-tx").value.trim().toLowerCase(),fromHeight:Number($("change-from").value),toHeight:Number($("change-to").value)});
 });
 $("change-cancel").addEventListener("click",()=>{const p=currentPlan();if(!busy&&p?.status==="pending")operate("cancel_change",{id:p.id});});
+$("change-link").addEventListener("click",()=>{
+  const e=currentReview(),c=selectedCase();
+  if(!busy&&e&&!e.linkedToCase&&c&&c.status!=="resolved"&&c.evidence.length<100)
+    operate("link",{id:c.id,evidence:[e.id]});
+});
 $("change-review-case").addEventListener("click",()=>{
   const e=currentReview();
   if(busy||!e||e.linkedToCase)return;

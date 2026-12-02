@@ -220,6 +220,9 @@ try{
   await page.waitForFunction(()=>document.getElementById("total").textContent==="2");
   await page.locator("#case-ingest").click();
   await page.waitForFunction(()=>document.getElementById("change-summary").textContent.includes("1 exact expectation matches"));
+  assert.equal(await page.locator("#command-unlinked").innerText(),"1");
+  assert.match(await page.locator("#command-provenance").innerText(),/selected import matches ledger/);
+  assert.equal(await page.locator("#change-link").isDisabled(),true);
   await page.locator("#change-plan").selectOption("planned-pause");
   assert.match(await page.locator("#change-plan-detail").innerText(),/observed match/);
   assert.equal(await page.locator("#change-cancel").isDisabled(),true);
@@ -231,6 +234,9 @@ try{
   await page.waitForFunction(()=>document.getElementById("case-open").textContent==="1");
   assert.equal(await page.locator("#change-create").isDisabled(),true);
   assert.match(await page.locator("#change-review-detail").innerText(),/already linked/);
+  assert.equal(await page.locator("#command-unlinked").innerText(),"0");
+  assert.equal(await page.locator("#command-unassigned").innerText(),"1");
+  assert.equal(await page.locator("#change-link").isDisabled(),true);
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"mobile change intelligence overflows");
   await page.setViewportSize({width:1280,height:800});
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),"desktop page overflows");
