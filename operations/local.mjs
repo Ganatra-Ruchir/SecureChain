@@ -100,6 +100,38 @@ export async function recoverWorkspaceFile(destination,backupPath,anchorPath){
     return {verification,summary};
   }finally{try{await lock.close();}finally{await unlink(lockPath);}}
 }
+// Private evidence report: exact retained head required, never export raw log data
+// or operator free text by default. This is not an anonymized/public report.
+export async function buildCaseReport(ledger,anchor){
+  const verification=await verifyWorkspaceAnchor(ledger,anchor);
+  if(verification.anchorRevision!==verification.currentRevision)
+    throw Error("Case report requires an exact current-head anchor");
+  const state=await replayWorkspace(ledger),summary=await workspaceSummary(ledger);
+  const payload={version:1,source:"local_verified_case_report_not_ai",head:state.head,revision:state.revision,
+    checkpoint:summary.checkpoint,counts:summary.counts,totalEvidence:summary.totalEvidence,
+    unlinkedEvidence:summary.unlinkedEvidence,correlationGroupCount:summary.correlation.totalGroups,
+    cases:[...state.cases.values()].sort((a,b)=>a.id.localeCompare(b.id)).map(c=>({
+      id:c.id,status:c.status,priority:c.severity,ownerAssigned:c.owner!==null,historyCount:c.history.length,
+      evidence:c.evidence.map(id=>{const e=state.evidence.get(id);return {id,chainId:e.chainId,contract:e.contract,
+        txHash:e.txHash,logIndex:e.logIndex,blockNumber:e.blockNumber,blockHash:e.blockHash,kind:e.kind};})
+    })),
+    limitations:["Private report: contract and transaction identifiers remain linkable.",
+      "Operator-assigned priority and case status are not confirmed threats.",
+      "Anchor match is not authenticated identity, independent finality or authorization.",
+      "Free text, actor names, owner names, topics and raw log data intentionally omitted."]};
+  const integrity=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)))),v=>v.toString(16).padStart(2,"0")).join("");
+  return {...payload,integrity};
+}
+export async function reportWorkspaceFile(path,anchorPath,destination){
+  const report=await buildCaseReport(await readBounded(path),await readBounded(anchorPath));
+  await writeAtomic(destination,report,{exclusive:true});
+  return {status:"private_report_created",revision:report.revision,integrity:report.integrity};
+}
+export async function verifyCaseReport(report,ledger,anchor){
+  const expected=await buildCaseReport(ledger,anchor);
+  if(JSON.stringify(report)!==JSON.stringify(expected))throw Error("Case report differs from anchored workspace");
+  return {status:"matches_anchored_workspace",revision:expected.revision,integrity:expected.integrity};
+}
 async function main(){
   const [action,path,input,anchor,...extra]=process.argv.slice(2);
   if(!path||extra.length)throw Error("Invalid workspace arguments");
@@ -110,7 +142,9 @@ async function main(){
   else if(action==="anchor"&&!input&&!anchor)result=await anchorWorkspaceFile(path);
   else if(action==="verify"&&input&&!anchor)result=await verifyWorkspaceFile(path,input);
   else if(action==="recover"&&input&&anchor)result=await recoverWorkspaceFile(path,input,anchor);
-  else throw Error("Usage: inspect|anchor workspace.json; init NEW-workspace.json command.json; apply workspace.json command.json anchor.json; verify workspace.json anchor.json; recover NEW-workspace.json backup.json anchor.json");
+  else if(action==="report"&&input&&anchor)result=await reportWorkspaceFile(path,input,anchor);
+  else if(action==="verify-report"&&input&&anchor)result=await verifyCaseReport(await readBounded(anchor),await readBounded(path),await readBounded(input));
+  else throw Error("Usage: inspect|anchor workspace.json; init NEW-workspace.json command.json; apply workspace.json command.json anchor.json; verify workspace.json anchor.json; recover NEW-workspace.json backup.json anchor.json; report|verify-report workspace.json anchor.json report.json");
   console.log(JSON.stringify(result,null,2));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
