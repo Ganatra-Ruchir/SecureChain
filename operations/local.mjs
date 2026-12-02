@@ -105,12 +105,13 @@ export async function recoverWorkspaceFile(destination,backupPath,anchorPath){
 }
 // Private evidence report: exact retained head required, never export raw log data
 // or operator free text by default. This is not an anonymized/public report.
-export async function buildCaseReport(ledger,anchor){
+export async function buildCaseReport(ledger,anchor,version=2){
+  if(version!==1&&version!==2)throw Error("Unsupported case report version");
   const verification=await verifyWorkspaceAnchor(ledger,anchor);
   if(verification.anchorRevision!==verification.currentRevision)
     throw Error("Case report requires an exact current-head anchor");
   const state=await replayWorkspace(ledger),summary=await workspaceSummary(ledger);
-  const payload={version:1,source:"local_verified_case_report_not_ai",head:state.head,revision:state.revision,
+  const payload={version,source:"local_verified_case_report_not_ai",head:state.head,revision:state.revision,
     checkpoint:summary.checkpoint,counts:summary.counts,totalEvidence:summary.totalEvidence,
     unlinkedEvidence:summary.unlinkedEvidence,correlationGroupCount:summary.correlation.totalGroups,
     cases:[...state.cases.values()].sort((a,b)=>a.id.localeCompare(b.id)).map(c=>({
@@ -122,6 +123,24 @@ export async function buildCaseReport(ledger,anchor){
       "Operator-assigned priority and case status are not confirmed threats.",
       "Anchor match is not authenticated identity, independent finality or authorization.",
       "Free text, actor names, owner names, topics and raw log data intentionally omitted."]};
+  // Preserve the exact v1 representation for historical report verification.
+  if(version===2){
+    payload.operations={
+      source:"deterministic_work_queue_not_ai",
+      checkpointHeight:summary.health.checkpointHeight,
+      localIngestAt:summary.health.lastLocalIngestAt,
+      liveProviderStatus:summary.health.liveProviderStatus,
+      changeCounts:{...summary.changes.counts},
+      expectationCounts:{...summary.changes.planCounts},
+      unlinkedReviewCount:summary.triage.unlinkedReviewCount,
+      unlinkedAmbiguousCount:summary.triage.unlinkedAmbiguousCount,
+      activeUnassigned:summary.triage.activeUnassigned,
+      activeHighPriority:summary.triage.activeHighPriority
+    };
+    payload.limitations.push("Workload counts are not threat scores; linked evidence may still require investigation.",
+      "Local ingest time is not chain freshness. Offline provider status is unknown.",
+      "Expectation matches are not authenticated approvals. Expectation identifiers and details are omitted.");
+  }
   const integrity=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(JSON.stringify(payload)))),v=>v.toString(16).padStart(2,"0")).join("");
   return {...payload,integrity};
 }
@@ -131,7 +150,8 @@ export async function reportWorkspaceFile(path,anchorPath,destination){
   return {status:"private_report_created",revision:report.revision,integrity:report.integrity};
 }
 export async function verifyCaseReport(report,ledger,anchor){
-  const expected=await buildCaseReport(ledger,anchor);
+  if(!report||![1,2].includes(report.version))throw Error("Unsupported case report version");
+  const expected=await buildCaseReport(ledger,anchor,report.version);
   if(JSON.stringify(report)!==JSON.stringify(expected))throw Error("Case report differs from anchored workspace");
   return {status:"matches_anchored_workspace",revision:expected.revision,integrity:expected.integrity};
 }

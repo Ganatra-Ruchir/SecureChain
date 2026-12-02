@@ -247,3 +247,37 @@ test("local workspace input refuses symlinks, directories and named pipes withou
     assert.equal((await inspectWorkspaceFile(path)).revision,1);
   }finally{await rm(dir,{recursive:true,force:true});}
 });
+
+test("v2 anchored reports reproduce full operational counts without exposing expectation details",async()=>{
+  let l=await seeded();
+  const plan={id:"PRIVATE_EXPECTATION",chainId:1,contract:event(2).contract,kind:event(2).kind,txHash:event(2).txHash,fromHeight:2,toHeight:3};
+  l=await append(l,"register_change",plan);
+  l=await append(l,"ingest",checkpoint([event(1),event(2),event(3)],3));
+  l=await append(l,"create",create);
+  const anchor=await workspaceAnchor(l),report=await buildCaseReport(l,anchor);
+  assert.equal(report.version,2);
+  assert.deepEqual(report.operations.changeCounts,{declared_match:1,review_required:2});
+  assert.equal(report.operations.expectationCounts.observed_match,1);
+  assert.equal(report.operations.unlinkedReviewCount,1);
+  assert.equal(report.operations.activeUnassigned,1);
+  assert.equal(report.operations.activeHighPriority,1);
+  assert.equal(report.operations.liveProviderStatus,"unknown_offline");
+  assert.equal(report.operations.localIngestAt,time);
+  const serialized=JSON.stringify(report);
+  for(const privateValue of [plan.id,plan.txHash,event(3).txHash,"local operator",create.title])
+    assert.equal(serialized.includes(privateValue),false);
+  assert.deepEqual(await buildCaseReport(l,anchor),report);
+  assert.equal((await verifyCaseReport(report,l,anchor)).status,"matches_anchored_workspace");
+  const forged=structuredClone(report);forged.operations.unlinkedReviewCount=0;
+  const {integrity,...body}=forged;
+  forged.integrity=createHash("sha256").update(JSON.stringify(body)).digest("hex");
+  await assert.rejects(verifyCaseReport(forged,l,anchor),/differs/);
+  await assert.rejects(verifyCaseReport({...report,version:3},l,anchor),/Unsupported/);
+  const legacy=await buildCaseReport(l,anchor,1);
+  assert.equal(legacy.version,1);
+  assert.equal(Object.hasOwn(legacy,"operations"),false);
+  assert.equal((await verifyCaseReport(legacy,l,anchor)).status,"matches_anchored_workspace");
+  const {integrity:legacyHash,...legacyBody}=legacy;
+  assert.equal(legacyHash,createHash("sha256").update(JSON.stringify(legacyBody)).digest("hex"));
+  await assert.rejects(verifyCaseReport({...legacy,version:2},l,anchor),/differs/);
+});
