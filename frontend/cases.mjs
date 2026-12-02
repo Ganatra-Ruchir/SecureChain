@@ -4,6 +4,8 @@ const $=id=>document.getElementById(id),LIMIT=32*1024*1024;
 let ledger=emptyWorkspace(),summary=null,checkpoint=null,selectedEvidence=null,busy=false;
 const status=message=>{$("case-status").textContent=message;};
 const titleCase=s=>s.replaceAll("_"," ");
+const selectedGroup=()=>summary?.correlation.groups.find(g=>g.key===$("correlation-select").value);
+function missingGroupEvidence(c,g){return g?.complete&&c?g.evidence.map(e=>e.id).filter(id=>!c.evidence.includes(id)):[];}
 function controls(){
   const selected=summary?.cases.find(c=>c.id===$("case-select").value);
   const matchingCheckpoint=!!checkpoint&&summary?.checkpoint?.integrity===checkpoint.integrity;
@@ -11,6 +13,9 @@ function controls(){
   $("case-create").disabled=busy||!selectedEvidence||!matchingCheckpoint;
   $("case-export").disabled=busy||!ledger.records.length;
   $("case-file").disabled=busy||ledger.records.length>0;
+  const group=selectedGroup(),missing=missingGroupEvidence(selected,group);
+  $("correlation-create").disabled=busy||!group?.complete;
+  $("correlation-link").disabled=busy||!selected||selected.status==="resolved"||!missing.length||selected.evidence.length+missing.length>100;
   $("case-assign").disabled=busy||!selected||selected.status==="resolved";
   $("case-link").disabled=busy||!selected||!selectedEvidence||!matchingCheckpoint||selected.status==="resolved";
   $("case-note-add").disabled=busy||!selected;
@@ -26,7 +31,20 @@ function render(){
   for(const k of ["open","investigating","resolved"])$("case-"+k).textContent=summary?String(summary.counts[k]):"—";
   $("case-unlinked").textContent=summary?String(summary.unlinkedEvidence):"—";
   $("case-revision").textContent=summary?"Revision "+summary.revision+" · checkpoint "+(summary.checkpoint?.height??"none"):"No ledger imported";
-  showSelected();
+  const prior=$("correlation-select").value;
+  $("correlation-select").replaceChildren(new Option("Select a transaction group",""));
+  const correlation=summary?.correlation,health=summary?.health;
+  for(const g of correlation?.groups??[])$("correlation-select").append(new Option("Block "+g.blockNumber+" · "+g.contractCount+" contracts · "+g.txHash.slice(0,14)+"…",g.key));
+  if(correlation?.groups.some(g=>g.key===prior))$("correlation-select").value=prior;
+  $("correlation-count").textContent=correlation?"Showing "+correlation.shownGroups+" of "+correlation.totalGroups+" cross-contract groups":"No ledger imported.";
+  $("case-health").textContent=health?.lastLocalIngestAt?"Local ingest: "+health.lastLocalIngestAt+" · block "+health.checkpointHeight+" · live provider status unknown":"No checkpoint ingested; live provider status unknown.";
+  renderGroup();showSelected();
+}
+function renderGroup(){
+  const g=selectedGroup();$("correlation-evidence").replaceChildren();
+  $("correlation-meta").textContent=g?g.eventCount+" observed logs · "+g.unlinkedEvidence+" without a case · "+g.caseCount+" linked cases"+(g.complete?"":" · display truncated; group actions disabled"):"";
+  for(const e of g?.evidence??[]){const li=document.createElement("li");li.textContent=e.kind+" · "+e.contract+" · "+e.id;$("correlation-evidence").append(li);}
+  controls();
 }
 function showSelected(){
   const c=summary?.cases.find(c=>c.id===$("case-select").value);
@@ -80,10 +98,17 @@ $("case-file").addEventListener("change",async()=>{
 });
 $("case-ingest").addEventListener("click",()=>{if(checkpoint)operate("ingest",checkpoint);});
 $("case-create-form").addEventListener("submit",e=>{
-  e.preventDefault();if(!selectedEvidence||!checkpoint||summary?.checkpoint?.integrity!==checkpoint.integrity)return;
-  operate("create",{id:$("case-id").value.trim(),title:$("case-name").value.trim(),severity:$("case-severity").value,evidence:[selectedEvidence]});
+  e.preventDefault();
+  const group=selectedGroup(),fromGroup=e.submitter?.id==="correlation-create";
+  if(fromGroup?!group?.complete:(!selectedEvidence||!checkpoint||summary?.checkpoint?.integrity!==checkpoint.integrity))return;
+  operate("create",{id:$("case-id").value.trim(),title:$("case-name").value.trim(),severity:$("case-severity").value,evidence:fromGroup?group.evidence.map(e=>e.id):[selectedEvidence]});
 });
 $("case-select").addEventListener("change",showSelected);
+$("correlation-select").addEventListener("change",renderGroup);
+$("correlation-link").addEventListener("click",()=>{
+  const c=summary?.cases.find(x=>x.id===$("case-select").value),missing=missingGroupEvidence(c,selectedGroup());
+  if(c&&c.status!=="resolved"&&missing.length&&c.evidence.length+missing.length<=100)operate("link",{id:c.id,evidence:missing});
+});
 $("case-assign").addEventListener("click",()=>operate("assign",{id:$("case-select").value,owner:$("case-owner").value.trim()}));
 $("case-link").addEventListener("click",()=>{if(selectedEvidence&&checkpoint&&summary?.checkpoint?.integrity===checkpoint.integrity)operate("link",{id:$("case-select").value,evidence:[selectedEvidence]});});
 $("case-note-add").addEventListener("click",()=>operate("note",{id:$("case-select").value,note:$("case-note").value.trim()}));
