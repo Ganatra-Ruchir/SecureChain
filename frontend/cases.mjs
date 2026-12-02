@@ -30,7 +30,7 @@ const titleCase=s=>s.replaceAll("_"," ");
 const selectedGroup=()=>summary?.correlation.groups.find(g=>g.key===$("correlation-select").value);
 function missingGroupEvidence(c,g){return g?.complete&&c?g.evidence.map(e=>e.id).filter(id=>!c.evidence.includes(id)):[];}
 function controls(){
-  lensControls();
+  lensControls();changeControls();
   const selected=summary?.cases.find(c=>c.id===$("case-select").value);
   const matchingCheckpoint=!!checkpoint&&summary?.checkpoint?.integrity===checkpoint.integrity;
   $("case-ingest").disabled=busy||!checkpoint||matchingCheckpoint;
@@ -39,6 +39,7 @@ function controls(){
   $("case-file").disabled=busy||ledger.records.length>0;
   const group=selectedGroup(),missing=missingGroupEvidence(selected,group);
   $("correlation-create").disabled=busy||!group?.complete;
+  $("change-create").disabled=busy||!currentReview()||currentReview().linkedToCase;
   $("correlation-link").disabled=busy||!selected||selected.status==="resolved"||!missing.length||selected.evidence.length+missing.length>100;
   $("case-assign").disabled=busy||!selected||selected.status==="resolved";
   $("case-link").disabled=busy||!selected||!selectedEvidence||!matchingCheckpoint||selected.status==="resolved";
@@ -62,7 +63,31 @@ function render(){
   if(correlation?.groups.some(g=>g.key===prior))$("correlation-select").value=prior;
   $("correlation-count").textContent=correlation?"Showing "+correlation.shownGroups+" of "+correlation.totalGroups+" cross-contract groups":"No ledger imported.";
   $("case-health").textContent=health?.lastLocalIngestAt?"Local ingest: "+health.lastLocalIngestAt+" · block "+health.checkpointHeight+" · live provider status unknown":"No checkpoint ingested; live provider status unknown.";
-  renderGroup();showSelected();
+  renderChanges();renderGroup();showSelected();
+}
+const currentPlan=()=>summary?.changes.plans.find(p=>p.id===$("change-plan").value);
+const currentReview=()=>summary?.changes.reviewQueue.find(e=>e.id===$("change-review").value);
+function changeControls(){
+  $("change-register").disabled=busy||!summary?.checkpoint;
+  $("change-cancel").disabled=busy||currentPlan()?.status!=="pending";
+  $("change-review-case").disabled=busy||!currentReview()||currentReview().linkedToCase;
+}
+function changeDetails(){
+  const p=currentPlan(),e=currentReview();
+  $("change-plan-detail").textContent=p?titleCase(p.status)+" · "+p.kind+" · blocks "+p.fromHeight+"–"+p.toHeight+" · "+p.contract+" · "+p.txHash:"";
+  $("change-review-detail").textContent=e?titleCase(e.reason)+" · block "+e.blockNumber+" · "+e.contract+" · "+e.id+(e.linkedToCase?" · already linked to a case":""):"";
+  changeControls();
+}
+function renderChanges(){
+  const report=summary?.changes,priorPlan=$("change-plan").value,priorReview=$("change-review").value;
+  $("change-plan").replaceChildren(new Option("Select an expectation",""));
+  $("change-review").replaceChildren(new Option("Select an observation",""));
+  for(const p of report?.plans??[])$("change-plan").append(new Option(p.id+" · "+titleCase(p.status),p.id));
+  for(const e of report?.reviewQueue??[])$("change-review").append(new Option("Block "+e.blockNumber+" · "+titleCase(e.kind)+" · log "+e.logIndex,e.id));
+  if(report?.plans.some(p=>p.id===priorPlan))$("change-plan").value=priorPlan;
+  if(report?.reviewQueue.some(e=>e.id===priorReview))$("change-review").value=priorReview;
+  $("change-summary").textContent=report?report.counts.declared_match+" exact expectation matches · "+report.reviewCount+" requiring review · "+report.planCounts.pending+" pending expectations · showing "+report.shownReviewCount+" review observations":"No ledger imported.";
+  changeDetails();
 }
 function renderGroup(){
   const g=selectedGroup();$("correlation-evidence").replaceChildren();
@@ -124,11 +149,28 @@ $("case-file").addEventListener("change",async()=>{
 $("case-ingest").addEventListener("click",()=>{if(checkpoint)operate("ingest",checkpoint);});
 $("case-create-form").addEventListener("submit",e=>{
   e.preventDefault();
-  const group=selectedGroup(),fromGroup=e.submitter?.id==="correlation-create";
-  if(fromGroup?!group?.complete:(!selectedEvidence||!checkpoint||summary?.checkpoint?.integrity!==checkpoint.integrity))return;
-  operate("create",{id:$("case-id").value.trim(),title:$("case-name").value.trim(),severity:$("case-severity").value,evidence:fromGroup?group.evidence.map(e=>e.id):[selectedEvidence]});
+  const group=selectedGroup(),fromGroup=e.submitter?.id==="correlation-create",fromChange=e.submitter?.id==="change-create",observation=currentReview();
+  if(fromChange?(!observation||observation.linkedToCase):fromGroup?!group?.complete:(!selectedEvidence||!checkpoint||summary?.checkpoint?.integrity!==checkpoint.integrity))return;
+  operate("create",{id:$("case-id").value.trim(),title:$("case-name").value.trim(),severity:$("case-severity").value,evidence:fromChange?[observation.id]:fromGroup?group.evidence.map(e=>e.id):[selectedEvidence]});
 });
 $("case-select").addEventListener("change",showSelected);
+$("change-plan").addEventListener("change",changeDetails);
+$("change-review").addEventListener("change",changeDetails);
+$("change-form").addEventListener("submit",e=>{
+  e.preventDefault();
+  if(busy||!summary?.checkpoint)return;
+  operate("register_change",{id:$("change-id").value.trim(),chainId:Number($("change-chain").value),contract:$("change-contract").value.trim().toLowerCase(),kind:$("change-kind").value,txHash:$("change-tx").value.trim().toLowerCase(),fromHeight:Number($("change-from").value),toHeight:Number($("change-to").value)});
+});
+$("change-cancel").addEventListener("click",()=>{const p=currentPlan();if(!busy&&p?.status==="pending")operate("cancel_change",{id:p.id});});
+$("change-review-case").addEventListener("click",()=>{
+  const e=currentReview();
+  if(busy||!e||e.linkedToCase)return;
+  // Preserve the user's control over title, priority and case ID.
+  $("case-name").value="Review "+titleCase(e.kind)+" at block "+e.blockNumber;
+  $("case-id").value="review-"+(summary.revision+1);
+  $("case-id").focus();
+});
+
 $("lens-window").addEventListener("change",clearLens);
 $("lens-lead").addEventListener("change",leadDetail);
 $("lens-run").addEventListener("click",async()=>{
