@@ -51,3 +51,7 @@ The inspector validates schema, sequence and checksum; comparison is against loc
 ## Recovery and capacity regression evidence
 
 The synthetic recovery/stress suite kills a real scanner subprocess while it holds its writer lock, checks that the saved checkpoint remains unchanged, and confirms a subsequent writer fails closed until a test-owned stale lock is explicitly removed. It also tests the 50,000-event limit and 2,000-record workspace limit with elapsed-time diagnostics. Run `node --test automation/recovery-stress.test.mjs` on supported POSIX systems. This does not simulate power loss during filesystem publication, establish production throughput or authorize deleting a lock without confirming its owner has exited.
+
+## Operator cancellation
+
+SIGINT/SIGTERM propagate through active monitoring and historical audits, including bounded RPC waits. Cancelled reads are not retried. A scan cancelled before checkpoint publication leaves the previous checkpoint unchanged and releases its lock on normal unwind. Once atomic rename has started, the scan finishes its durability steps and reports any completed advance before stopping; cancellation is not rollback. A process kill, power loss, or filesystem failure remains subject to the documented recovery limitations. Provider callbacks must honor abort to stop underlying activity; the caller stops waiting even if an injected callback does not. Synthetic regression tests exercise interrupted reads, checkpoint preservation, subsequent lock acquisition and publication reporting.

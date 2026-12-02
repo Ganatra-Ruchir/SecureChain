@@ -17,7 +17,7 @@ export async function runMonitor({policy,startHeight,checkpoint,primary,witness,
     signal?.throwIfAborted();
     await health?.record(i+1,"scan_started");
     let result;
-    try{result=await scan(checkpoint,policy,startHeight,...providers);}
+    try{result=await scan(checkpoint,policy,startHeight,...providers,{signal});}
     catch(e){
       if(!(e instanceof FinalityPending)){await health?.record(i+1,"scan_stopped");throw e;}
       waiting++;
@@ -27,6 +27,7 @@ export async function runMonitor({policy,startHeight,checkpoint,primary,witness,
       await health?.record(i+1,output.status,output);onResult(output);
     }
     if(result){completed++;await health?.record(i+1,"checkpoint_advanced",result);onResult({...result,status:"checkpoint_advanced"});}
+    signal?.throwIfAborted();
     if(i+1<cycles)await delay(intervalMs,undefined,{signal});
   }
   return {completed,waiting,...(health?{healthPath:health.path}:{})};
@@ -47,14 +48,16 @@ async function main(){
       throw new Error("Config changed during read");
     config=JSON.parse(buf.subarray(0,n).toString("utf8"));
   }finally{await f.close();}
-  if(audit){
-    const result=await auditCheckpointHistory(config.checkpoint,config.policy,config.startHeight,Number(from),Number(to),...providerPair(config.primary,config.witness));
-    console.log(JSON.stringify(result));return;
-  }
   const controller=new AbortController();
   const stop=()=>controller.abort();
   process.once("SIGINT",stop);process.once("SIGTERM",stop);
-  try{await runMonitor(config,{signal:controller.signal,onResult:r=>console.log(JSON.stringify(r))});}
+  try{
+    if(audit){
+      const result=await auditCheckpointHistory(config.checkpoint,config.policy,config.startHeight,Number(from),Number(to),...providerPair(config.primary,config.witness),{signal:controller.signal});
+      console.log(JSON.stringify(result));return;
+    }
+    await runMonitor(config,{signal:controller.signal,onResult:r=>console.log(JSON.stringify(r))});
+  }
   finally{process.off("SIGINT",stop);process.off("SIGTERM",stop);}
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)

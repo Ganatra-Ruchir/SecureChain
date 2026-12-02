@@ -27,7 +27,8 @@ async function load(path){
     return JSON.parse(buf.subarray(0,n).toString("utf8"));
   }finally{await f.close();}
 }
-async function save(path,state){
+async function save(path,state,signal){
+  signal?.throwIfAborted();
   const data=JSON.stringify(state);
   if(Buffer.byteLength(data)>MAX_BYTES)throw new Error("Checkpoint capacity reached");
   const tmp=path+"."+randomUUID()+".tmp";
@@ -35,6 +36,8 @@ async function save(path,state){
   try{
     const f=await open(tmp,"wx",0o600);created=true;
     try{await f.writeFile(data);await f.sync();}finally{await f.close();}
+    // Publication boundary: abort before rename; once started, finish durability and report the commit.
+    signal?.throwIfAborted();
     await rename(tmp,path);
     const dir=await open(dirname(path),"r");
     try{await dir.sync();}finally{await dir.close();}
@@ -59,7 +62,8 @@ async function validate(state,fp,startHeight,policy){
 }
 // One block per invocation. Trusted local directory and POSIX filesystem required.
 // Exclusive lock fails closed; a crash may leave a lock requiring manual recovery.
-export async function scanOnce(path,policy,startHeight,primary,witness){
+export async function scanOnce(path,policy,startHeight,primary,witness,{signal}={}){
+  signal?.throwIfAborted();
   if(!Number.isSafeInteger(startHeight)||startHeight<0)throw new Error("Invalid starting height");
   const fp=fingerprint(policy,startHeight);
   const lockPath=path+".lock";
@@ -70,14 +74,14 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
     if(prior!==null){
       ids=await validate(prior,fp,startHeight,policy);
       let last;
-      try{last=await verifyBlock(policy,prior.height,primary,witness);}
+      try{last=await verifyBlock(policy,prior.height,primary,witness,{signal});}
       catch(e){if(e instanceof FinalityPending)throw Error("Finality regressed below persisted checkpoint; manual review required");throw e;}
       if(last.blockHash!==prior.blockHash||
          digest(last.events)!==digest(prior.events.filter(e=>e.blockNumber===prior.height)))
         throw new Error("Checkpoint evidence disagreement; manual review required");
       height=prior.height+1;
     }
-    const next=await verifyBlock(policy,height,primary,witness);
+    const next=await verifyBlock(policy,height,primary,witness,{signal});
     if(prior!==null&&next.parentHash!==prior.blockHash)throw new Error("Checkpoint parent hash disagreement; manual review required");
     if(next.events.some(e=>ids.has(id(e))))throw new Error("Repeated event across blocks");
     const events=[...(prior?.events??[]),...next.events];
@@ -85,7 +89,7 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
     const state={version:1,scope:fp,height,blockHash:next.blockHash,events};
     state.integrity=digest([fp,height,state.blockHash,events]);
     await validate(state,fp,startHeight,policy);
-    await save(path,state);
+    await save(path,state,signal);
     return {height,blockHash:state.blockHash,newEvents:next.events.length,totalEvents:events.length,
       source:next.source,scope:state.scope,checkpointIntegrity:state.integrity,
       finalizedThrough:next.finalizedThrough,remainingReportedFinalizedBlocks:next.finalizedThrough-height,
@@ -95,7 +99,8 @@ export async function scanOnce(path,policy,startHeight,primary,witness){
 
 // Read-only, bounded historical re-verification. Audit the snapshot, including
 // blocks with zero events; never modify the monitor checkpoint or its lock.
-export async function auditCheckpointHistory(path,policy,startHeight,fromHeight,toHeight,primary,witness){
+export async function auditCheckpointHistory(path,policy,startHeight,fromHeight,toHeight,primary,witness,{signal}={}){
+  signal?.throwIfAborted();
   if(!Number.isSafeInteger(startHeight)||startHeight<0||!Number.isSafeInteger(fromHeight)||
      !Number.isSafeInteger(toHeight)||fromHeight<startHeight||toHeight<fromHeight||
      toHeight-fromHeight>=100)throw Error("Invalid audit range; maximum 100 blocks");
@@ -110,7 +115,7 @@ export async function auditCheckpointHistory(path,policy,startHeight,fromHeight,
   }
   let previous=null,verifiedBlocks=0,verifiedEvents=0;
   for(let h=fromHeight;h<=toHeight;h++){
-    const block=await verifyBlock(policy,h,primary,witness);
+    const block=await verifyBlock(policy,h,primary,witness,{signal});
     if(previous!==null&&block.parentHash!==previous)throw Error("Historical parent hash disagreement");
     if(h===state.height&&block.blockHash!==state.blockHash)throw Error("Historical checkpoint hash disagreement");
     const persisted=byHeight.get(h)??[];
@@ -121,6 +126,7 @@ export async function auditCheckpointHistory(path,policy,startHeight,fromHeight,
   const after=await load(path);
   if(after===null||after.integrity!==state.integrity||digest(after)!==digest(state))
     throw Error("Checkpoint changed during historical audit; repeat against a stable snapshot");
+  signal?.throwIfAborted();
   return {version:1,source:"two_provider_agreement_not_consensus_proof",scope:state.scope,
     checkpointIntegrity:state.integrity,checkpointHeight:state.height,fromHeight,toHeight,
     verifiedBlocks,verifiedEvents,emptyBlocks:verifiedBlocks-byHeight.size,

@@ -78,3 +78,22 @@ test("reported finalized horizon is conservative and waiting retains the observe
   await assert.rejects(verifyBlock(policy,8,provider({tip:"0x6"}).rpc,provider({tip:"0x7"}).rpc),
     e=>e instanceof FinalityPending&&e.height===8&&e.finalizedThrough===6);
 });
+
+test("operator cancellation aborts both in-flight reads without retry",async()=>{
+  const c=new AbortController(),reason=new Error("operator cancelled");
+  let calls=0;const signals=[];
+  let ready;const started=new Promise(resolve=>{ready=resolve;});
+  const make=()=>async(_method,_params,signal)=>{
+    calls++;signals.push(signal);if(calls===2)ready();
+    return new Promise(()=>{});
+  };
+  const result=verifyBlock(policy,8,make(),make(),{signal:c.signal});
+  await started;c.abort(reason);
+  await assert.rejects(result,e=>e===reason);
+  assert.equal(calls,2);assert.ok(signals.every(s=>s.aborted));
+});
+test("pre-aborted verification never contacts either provider",async()=>{
+  const c=new AbortController();c.abort();const a=provider(),b=provider();
+  await assert.rejects(verifyBlock(policy,8,a.rpc,b.rpc,{signal:c.signal}),{name:"AbortError"});
+  assert.equal(a.calls.length+b.calls.length,0);
+});

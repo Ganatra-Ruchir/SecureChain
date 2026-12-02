@@ -170,3 +170,27 @@ test("checkpoint rejects terminal symlinks, directories and FIFOs before contact
   }
   assert.equal(calls,0);assert.equal(await readFile(p,"utf8"),before);
 }));
+
+test("cancelled scan preserves prior checkpoint and releases its lock",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8"),c=new AbortController();
+  let ready;const started=new Promise(resolve=>{ready=resolve;});
+  const base=provider();const blocked=async(method,params)=>{
+    if(method==="eth_getLogs"&&params[0].blockHash===hash(9)){
+      ready();return new Promise(()=>{});
+    }
+    return base(method,params);
+  };
+  const result=scanOnce(p,policy,8,blocked,provider(),{signal:c.signal});
+  await started;c.abort();
+  await assert.rejects(result,{name:"AbortError"});
+  assert.equal(await readFile(p,"utf8"),before);
+  assert.equal((await scanOnce(p,policy,8,provider(),provider())).height,9);
+}));
+test("cancelled historical audit leaves checkpoint unchanged",()=>fixture(async p=>{
+  await scanOnce(p,policy,8,provider(),provider());
+  const before=await readFile(p,"utf8"),c=new AbortController();
+  const base=provider(),cancel=async(method,params)=>{c.abort();return base(method,params);};
+  await assert.rejects(auditCheckpointHistory(p,policy,8,8,8,cancel,provider(),{signal:c.signal}),{name:"AbortError"});
+  assert.equal(await readFile(p,"utf8"),before);
+}));
