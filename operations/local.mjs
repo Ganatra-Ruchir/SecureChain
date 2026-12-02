@@ -30,20 +30,36 @@ async function writeAtomic(path,value,{exclusive=false}={}){
     try{await dir.sync();}finally{await dir.close();}
   }finally{if(created)await unlink(temp).catch(e=>{if(e.code!=="ENOENT")throw e;});}
 }
-async function load(path){
-  try{return await readBounded(path);}catch(e){if(e.code==="ENOENT")return emptyWorkspace();throw e;}
-}
 export async function inspectWorkspaceFile(path){
-  return workspaceSummary(await load(path));
+  return workspaceSummary(await readBounded(path));
 }
-export async function executeWorkspaceFile(path,command,at){
+async function withWriterLock(path,fn){
   const lockPath=path+".lock",lock=await open(lockPath,"wx",0o600);
-  try{
-    const next=await appendOperation(await load(path),command,at);
+  try{return await fn();}
+  finally{try{await lock.close();}finally{await unlink(lockPath);}}
+}
+export async function initializeWorkspaceFile(path,command,at){
+  // Explicit bootstrap only: never interpret a disappeared ledger as empty.
+  return withWriterLock(path,async()=>{
+    const next=await appendOperation(emptyWorkspace(),command,at);
+    const summary=await workspaceSummary(next);
+    await writeAtomic(path,next,{exclusive:true});
+    return summary;
+  });
+}
+export async function executeWorkspaceFile(path,command,at,anchorPath){
+  return withWriterLock(path,async()=>{
+    if(typeof anchorPath!=="string"||!anchorPath.trim())
+      throw Error("A retained current-head anchor is required for workspace writes");
+    const current=await readBounded(path);
+    const verification=await verifyWorkspaceAnchor(current,await readBounded(anchorPath));
+    if(verification.anchorRevision!==verification.currentRevision)
+      throw Error("Retained anchor is not at the current head; review and retain the latest verified head before writing");
+    const next=await appendOperation(current,command,at);
     const summary=await workspaceSummary(next);
     await writeAtomic(path,next);
     return summary;
-  }finally{try{await lock.close();}finally{await unlink(lockPath);}}
+  });
 }
 // An anchor is useful only when retained outside the mutable ledger's trust boundary.
 const hash=v=>typeof v==="string"&&/^[a-f0-9]{64}$/.test(v);
@@ -89,11 +105,12 @@ async function main(){
   if(!path||extra.length)throw Error("Invalid workspace arguments");
   let result;
   if(action==="inspect"&&!input&&!anchor)result=await inspectWorkspaceFile(path);
-  else if(action==="apply"&&input&&!anchor)result=await executeWorkspaceFile(path,await readBounded(input));
+  else if(action==="init"&&input&&!anchor)result=await initializeWorkspaceFile(path,await readBounded(input));
+  else if(action==="apply"&&input&&anchor)result=await executeWorkspaceFile(path,await readBounded(input),undefined,anchor);
   else if(action==="anchor"&&!input&&!anchor)result=await anchorWorkspaceFile(path);
   else if(action==="verify"&&input&&!anchor)result=await verifyWorkspaceFile(path,input);
   else if(action==="recover"&&input&&anchor)result=await recoverWorkspaceFile(path,input,anchor);
-  else throw Error("Usage: inspect|anchor workspace.json; apply|verify workspace.json input.json; recover NEW-workspace.json backup.json anchor.json");
+  else throw Error("Usage: inspect|anchor workspace.json; init NEW-workspace.json command.json; apply workspace.json command.json anchor.json; verify workspace.json anchor.json; recover NEW-workspace.json backup.json anchor.json");
   console.log(JSON.stringify(result,null,2));
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href)
