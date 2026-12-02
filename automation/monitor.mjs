@@ -1,7 +1,7 @@
 import {open} from "node:fs/promises";
 import {setTimeout as sleep} from "node:timers/promises";
 import {pathToFileURL} from "node:url";
-import {scanOnce} from "./checkpoint.mjs";
+import {scanOnce,auditCheckpointHistory} from "./checkpoint.mjs";
 import {FinalityPending} from "./finality.mjs";
 import {providerPair} from "./rpc.mjs";
 export async function runMonitor({policy,startHeight,checkpoint,primary,witness,cycles=1,intervalMs=15000},{scan=scanOnce,delay=sleep,onResult=()=>{},signal}={}){
@@ -21,8 +21,9 @@ export async function runMonitor({policy,startHeight,checkpoint,primary,witness,
   return {completed,waiting};
 }
 async function main(){
-  const [path,...extra]=process.argv.slice(2);
-  if(!path||extra.length)throw new Error("Usage: node automation/monitor.mjs config.json");
+  const args=process.argv.slice(2),[path,mode,from,to,...extra]=args;
+  const audit=mode==="audit"&&args.length===4&&/^\d+$/.test(from)&&/^\d+$/.test(to);
+  if(!path||extra.length||(args.length!==1&&!audit))throw new Error("Usage: node automation/monitor.mjs config.json [audit FROM TO]");
   const f=await open(path,"r");
   let config;
   try{
@@ -32,6 +33,10 @@ async function main(){
     if(n>65536)throw new Error("Config too large");
     config=JSON.parse(buf.subarray(0,n).toString("utf8"));
   }finally{await f.close();}
+  if(audit){
+    const result=await auditCheckpointHistory(config.checkpoint,config.policy,config.startHeight,Number(from),Number(to),...providerPair(config.primary,config.witness));
+    console.log(JSON.stringify(result));return;
+  }
   const controller=new AbortController();
   const stop=()=>controller.abort();
   process.once("SIGINT",stop);process.once("SIGTERM",stop);
