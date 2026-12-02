@@ -1,12 +1,36 @@
-import {emptyWorkspace,appendOperation,workspaceSummary} from "./workspace.mjs";
+import {emptyWorkspace,appendOperation,workspaceSummary,caseInvestigation} from "./workspace.mjs";
 import {evidenceId} from "./evidence.mjs";
 const $=id=>document.getElementById(id),LIMIT=32*1024*1024;
 let ledger=emptyWorkspace(),summary=null,checkpoint=null,selectedEvidence=null,busy=false;
+let lens=null,lensGeneration=0,lensRunning=false;
+const selectedCase=()=>summary?.cases.find(c=>c.id===$("case-select").value);
+const activeLead=()=>lens?.candidates.find(e=>e.id===$("lens-lead").value);
+function lensControls(){
+  const c=selectedCase(),valid=lens&&lens.head===ledger.head&&lens.caseId===c?.id&&lens.windowBlocks===Number($("lens-window").value);
+  $("lens-run").disabled=busy||lensRunning||!c;
+  $("lens-window").disabled=busy||lensRunning;
+  $("lens-lead").disabled=busy||lensRunning||!valid||!lens.candidates.length;
+  $("lens-attach").disabled=busy||lensRunning||!valid||c?.status==="resolved"||!lens?.remainingCapacity||!activeLead();
+}
+function clearLens(){
+  lensGeneration++;lensRunning=false;lens=null;
+  $("lens-status").textContent="Find related evidence for the selected case.";
+  $("lens-timeline").replaceChildren();
+  $("lens-lead").replaceChildren(new Option("Select a lead",""));
+  $("lens-detail").textContent="";
+  lensControls();
+}
+function leadDetail(){
+  const e=activeLead();
+  $("lens-detail").textContent=e?(e.relation==="same_transaction"?"Same transaction":"Same contract within "+e.distanceBlocks+" blocks")+" · "+e.kind+" · "+e.contract+" · "+e.id+" · "+e.otherCaseCount+" other linked cases":"";
+  lensControls();
+}
 const status=message=>{$("case-status").textContent=message;};
 const titleCase=s=>s.replaceAll("_"," ");
 const selectedGroup=()=>summary?.correlation.groups.find(g=>g.key===$("correlation-select").value);
 function missingGroupEvidence(c,g){return g?.complete&&c?g.evidence.map(e=>e.id).filter(id=>!c.evidence.includes(id)):[];}
 function controls(){
+  lensControls();
   const selected=summary?.cases.find(c=>c.id===$("case-select").value);
   const matchingCheckpoint=!!checkpoint&&summary?.checkpoint?.integrity===checkpoint.integrity;
   $("case-ingest").disabled=busy||!checkpoint||matchingCheckpoint;
@@ -47,6 +71,7 @@ function renderGroup(){
   controls();
 }
 function showSelected(){
+  clearLens();
   const c=summary?.cases.find(c=>c.id===$("case-select").value);
   $("case-details").hidden=!c;
   $("case-history").replaceChildren();
@@ -104,6 +129,28 @@ $("case-create-form").addEventListener("submit",e=>{
   operate("create",{id:$("case-id").value.trim(),title:$("case-name").value.trim(),severity:$("case-severity").value,evidence:fromGroup?group.evidence.map(e=>e.id):[selectedEvidence]});
 });
 $("case-select").addEventListener("change",showSelected);
+$("lens-window").addEventListener("change",clearLens);
+$("lens-lead").addEventListener("change",leadDetail);
+$("lens-run").addEventListener("click",async()=>{
+  if(busy||lensRunning||!selectedCase())return;
+  clearLens();
+  const snapshot=ledger,id=selectedCase().id,window=Number($("lens-window").value),token=++lensGeneration;
+  lensRunning=true;$("lens-status").textContent="Checking imported evidence…";lensControls();
+  try{
+    const result=await caseInvestigation(snapshot,id,window);
+    if(token!==lensGeneration||snapshot!==ledger||selectedCase()?.id!==id)return;
+    lens=result;
+    $("lens-status").textContent="Showing "+result.candidates.length+" of "+result.candidateCount+" leads · "+result.relatedCaseCount+" related cases. Observations only, not confirmed threats.";
+    for(const e of result.timeline){const li=document.createElement("li");li.textContent="Block "+e.blockNumber+" · "+e.kind+" · "+e.contract+" · "+e.id;$("lens-timeline").append(li);}
+    for(const e of result.candidates)$("lens-lead").append(new Option("Block "+e.blockNumber+" · "+e.kind+" · "+(e.relation==="same_transaction"?"same transaction":"nearby contract event")+" · log "+e.logIndex,e.id));
+  }catch(e){if(token===lensGeneration)$("lens-status").textContent="Investigation rejected: "+e.message;}
+  finally{if(token===lensGeneration){lensRunning=false;lensControls();}}
+});
+$("lens-attach").addEventListener("click",()=>{
+  const c=selectedCase(),e=activeLead();
+  if(!busy&&!lensRunning&&c&&e&&lens?.head===ledger.head&&lens.caseId===c.id&&lens.windowBlocks===Number($("lens-window").value)&&c.status!=="resolved"&&lens.remainingCapacity>0)
+    operate("link",{id:c.id,evidence:[e.id]});
+});
 $("correlation-select").addEventListener("change",renderGroup);
 $("correlation-link").addEventListener("click",()=>{
   const c=summary?.cases.find(x=>x.id===$("case-select").value),missing=missingGroupEvidence(c,selectedGroup());
