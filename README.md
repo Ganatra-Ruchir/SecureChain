@@ -1,6 +1,6 @@
 # SecureChain
 
-**Local, read-only smart contract monitoring and evidence-based security investigations for developers and security analysts.**
+**Developers and security analysts can track smart contract changes locally. SecureChain only reads the data.**
 
 [![Automation tests](https://github.com/Ganatra-Ruchir/SecureChain/actions/workflows/automation.yml/badge.svg?branch=main)](https://github.com/Ganatra-Ruchir/SecureChain/actions/workflows/automation.yml)
 [![Browser checks](https://github.com/Ganatra-Ruchir/SecureChain/actions/workflows/browser.yml/badge.svg?branch=main)](https://github.com/Ganatra-Ruchir/SecureChain/actions/workflows/browser.yml)
